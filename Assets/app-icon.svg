@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Deep obsidian metallic badge background -->
+    <radialGradient id="bgGrad" cx="50%" cy="44%" r="62%">
+      <stop offset="0%" stop-color="#1E273A"/>
+      <stop offset="56%" stop-color="#0F141F"/>
+      <stop offset="100%" stop-color="#06080D"/>
+    </radialGradient>
+
+    <!-- Crimson atmospheric glow behind emblem -->
+    <radialGradient id="crimsonAura" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#EF4444" stop-opacity="0.40"/>
+      <stop offset="52%" stop-color="#991B1B" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#991B1B" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Metallic silver-crimson frame border -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F1F5F9" stop-opacity="0.80"/>
+      <stop offset="32%" stop-color="#64748B" stop-opacity="0.42"/>
+      <stop offset="68%" stop-color="#EF4444" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#E2E8F0" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <!-- Razor crimson blade gradients -->
+    <linearGradient id="crimsonBladeTop" x1="8%" y1="85%" x2="92%" y2="15%">
+      <stop offset="0%" stop-color="#991B1B"/>
+      <stop offset="36%" stop-color="#DC2626"/>
+      <stop offset="72%" stop-color="#F43F5E"/>
+      <stop offset="100%" stop-color="#B91C1C"/>
+    </linearGradient>
+
+    <linearGradient id="crimsonBladeBot" x1="92%" y1="15%" x2="8%" y2="85%">
+      <stop offset="0%" stop-color="#991B1B"/>
+      <stop offset="38%" stop-color="#DC2626"/>
+      <stop offset="74%" stop-color="#FB7185"/>
+      <stop offset="100%" stop-color="#991B1B"/>
+    </linearGradient>
+
+    <!-- Frosted ice-silver metallic gradient -->
+    <linearGradient id="silverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#DCE6F2"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+
+    <!-- Radiant silver-cyan note gradient -->
+    <linearGradient id="noteGrad" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="58%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#7DD3FC"/>
+    </linearGradient>
+
+    <!-- Sleek flute beam gradient -->
+    <linearGradient id="fluteGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#64748B" stop-opacity="0.05"/>
+      <stop offset="30%" stop-color="#CBD5E1" stop-opacity="0.42"/>
+      <stop offset="75%" stop-color="#F8FAFC" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.10"/>
+    </linearGradient>
+
+    <!-- Subtle glow filters -->
+    <filter id="redGlow" x="-22%" y="-22%" width="144%" height="144%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="silverGlow" x="-22%" y="-22%" width="144%" height="144%">
+      <feGaussianBlur stdDeviation="4.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- 1. Rounded Obsidian Shield Base -->
+  <rect x="20" y="20" width="472" height="472" rx="112" ry="112" fill="url(#bgGrad)" stroke="url(#rimGrad)" stroke-width="6.5"/>
+  <rect x="35" y="35" width="442" height="442" rx="97" ry="97" fill="none" stroke="#334155" stroke-opacity="0.38" stroke-width="2"/>
+
+  <!-- 2. Atmospheric Crimson Radial Glow -->
+  <circle cx="256" cy="256" r="215" fill="url(#crimsonAura)"/>
+
+  <!-- 3. Acoustic Soundwave Equalizer & Orbit Arcs -->
+  <g opacity="0.78">
+    <!-- Left sonic bars -->
+    <rect x="56"  y="246" width="8" height="20" rx="4" fill="#64748B"/>
+    <rect x="72"  y="228" width="8" height="56" rx="4" fill="#CBD5E1"/>
+    <rect x="88"  y="208" width="8" height="96" rx="4" fill="#EF4444" opacity="0.85"/>
+    <!-- Right sonic bars -->
+    <rect x="416" y="208" width="8" height="96" rx="4" fill="#EF4444" opacity="0.85"/>
+    <rect x="432" y="228" width="8" height="56" rx="4" fill="#CBD5E1"/>
+    <rect x="448" y="246" width="8" height="20" rx="4" fill="#64748B"/>
+
+    <!-- Top & bottom sonic resonance arcs -->
+    <path d="M 142 88 Q 256 54 370 88" fill="none" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" opacity="0.40"/>
+    <path d="M 142 424 Q 256 458 370 424" fill="none" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" opacity="0.40"/>
+    <path d="M 174 106 Q 256 78 338 106" fill="none" stroke="#EF4444" stroke-width="2.2" stroke-linecap="round" opacity="0.52"/>
+    <path d="M 174 406 Q 256 434 338 406" fill="none" stroke="#EF4444" stroke-width="2.2" stroke-linecap="round" opacity="0.52"/>
+  </g>
+
+  <!-- 4. Diagonal Stylized Silver Flute Silhouette & Sound-Holes Behind Eye -->
+  <g>
+    <path d="M 88 386 L 418 118 L 428 130 L 98 398 Z" fill="url(#fluteGrad)"/>
+    <!-- Subtle luminous flute sound-holes near upper-right end -->
+    <circle cx="362" cy="173" r="3.6" fill="#0D121D" stroke="#38BDF8" stroke-width="1.5" opacity="0.85"/>
+    <circle cx="380" cy="158" r="3.6" fill="#0D121D" stroke="#38BDF8" stroke-width="1.5" opacity="0.85"/>
+    <circle cx="398" cy="143" r="3.6" fill="#0D121D" stroke="#38BDF8" stroke-width="1.5" opacity="0.85"/>
+  </g>
+
+  <!-- 5. Iconic Crimson Jagged Diamond-Eye Emblem (Scaled Bold for High Impact) -->
+  <g transform="translate(256, 256) scale(1.07) translate(-256, -256)" filter="url(#redGlow)">
+    <!-- Upper sweeping crimson blade -->
+    <path d="M 74 294
+             L 184 195
+             L 168 188
+             L 256 120
+             L 266 134
+             L 358 205
+             L 394 224
+             L 334 222
+             L 256 167
+             L 176 228
+             L 192 252
+             L 148 248
+             L 104 287
+             Z"
+          fill="url(#crimsonBladeTop)"/>
+
+    <!-- Lower mirroring crimson blade -->
+    <path d="M 438 218
+             L 328 317
+             L 344 324
+             L 256 392
+             L 246 378
+             L 154 307
+             L 118 288
+             L 178 290
+             L 256 345
+             L 336 284
+             L 320 260
+             L 364 264
+             L 408 225
+             Z"
+          fill="url(#crimsonBladeBot)"/>
+
+    <!-- Dynamic calligraphic slash shards -->
+    <polygon points="145,182 166,172 156,188" fill="#F43F5E"/>
+    <polygon points="367,330 346,340 356,324" fill="#F43F5E"/>
+    <circle cx="204" cy="180" r="4.2" fill="#0B0F17" opacity="0.78"/>
+    <circle cx="308" cy="332" r="4.2" fill="#0B0F17" opacity="0.78"/>
+  </g>
+
+  <!-- 6. Silver Mystic Toothed Iris Ring (Homage to Reference Emblem Core) -->
+  <g transform="translate(256, 256)" filter="url(#silverGlow)">
+    <circle cx="0" cy="0" r="68" fill="#0B101A" stroke="url(#silverGrad)" stroke-width="5.5"/>
+    <!-- 8 inward-pointing mystic lotus/gear teeth -->
+    <g fill="url(#silverGrad)">
+      <polygon points="0,-66 -7,-52 7,-52"/>
+      <polygon points="0,66 -7,52 7,52"/>
+      <polygon points="-66,0 -52,-7 -52,7"/>
+      <polygon points="66,0 52,-7 52,7"/>
+      <polygon points="-46,-46 -41,-32 -32,-41"/>
+      <polygon points="46,-46 41,-32 32,-41"/>
+      <polygon points="-46,46 -41,32 -32,41"/>
+      <polygon points="46,46 41,32 32,41"/>
+    </g>
+    <circle cx="0" cy="0" r="50" fill="none" stroke="#EF4444" stroke-width="2" stroke-opacity="0.58"/>
+  </g>
+
+  <!-- 7. Unmistakable Heroic Flowing Eighth Note (♪) Forged into Center Pupil -->
+  <g filter="url(#silverGlow)">
+    <!-- Bold curved calligraphic eighth-note stem & sweeping single tail -->
+    <path d="M 262 284
+             L 262 198
+             C 262 194 265 191 270 191
+             C 286 196 306 208 312 227
+             C 316 240 310 256 297 265
+             C 303 252 303 240 297 230
+             C 291 221 282 216 276 214
+             L 276 286
+             Z"
+          fill="url(#noteGrad)"/>
+    <!-- Crisp tilted oval notehead -->
+    <ellipse cx="246" cy="286" rx="26" ry="18" transform="rotate(-24 246 286)" fill="url(#noteGrad)"/>
+    <!-- Glowing crimson pupil-spark inside notehead -->
+    <ellipse cx="246" cy="286" rx="8.5" ry="5.5" transform="rotate(-24 246 286)" fill="#EF4444"/>
+  </g>
+
+  <!-- 8. Crisp 4-Point Diamond Sparks -->
+  <polygon points="424,90 430,105 445,111 430,117 424,132 418,117 403,111 418,105" fill="#F1F5F9" opacity="0.92"/>
+  <polygon points="88,380 93,392 105,397 93,402 88,414 83,402 71,397 83,392" fill="#EF4444" opacity="0.92"/>
+</svg>
