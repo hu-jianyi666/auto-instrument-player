@@ -1,0 +1,9 @@
+# Build artifacts & runtime user data
+obj/
+bin/*/data/
+bin/*/*.old*.exe
+bin/*/*.prev*.exe
+bin/*/*.pdb
+*.user
+*.suo
+.vs/

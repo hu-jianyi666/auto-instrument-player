@@ -1,0 +1,142 @@
+<Window x:Class="AutoInstrumentPlayer.UI.FloatingHudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="演奏悬浮条"
+        Width="510" Height="138"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        ShowActivated="False"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown">
+    <Window.Resources>
+        <Style x:Key="HudMiniBtn" TargetType="Button">
+            <Setter Property="Background" Value="#1E293B"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="BorderBrush" Value="#334155"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#38BDF8"/>
+                                <Setter TargetName="bd" Property="Background" Value="#27364B"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="#E60D1117"
+            BorderBrush="#6638BDF8"
+            BorderThickness="1.2"
+            CornerRadius="12"
+            Padding="12,9">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Row 0: Status Dot + Song Selector (Prev / ComboBox / Next) + Quick Play/Stop + Close -->
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Ellipse x:Name="StatusDot" Grid.Column="0" Width="9" Height="9" Fill="#64748B" VerticalAlignment="Center" Margin="0,0,7,0"/>
+
+                <Button x:Name="BtnHudPrev" Grid.Column="1" Content="◀" Style="{StaticResource HudMiniBtn}" Width="26" Margin="0,0,4,0" ToolTip="上一首 (快捷键)" Click="BtnHudPrev_Click"/>
+
+                <ComboBox x:Name="CmbHudSongs" Grid.Column="2"
+                          Height="25"
+                          DisplayMemberPath="Name"
+                          FontFamily="Microsoft YaHei UI"
+                          FontSize="12"
+                          VerticalContentAlignment="Center"
+                          Margin="0,0,4,0"
+                          ToolTip="点击直接切换曲谱"
+                          SelectionChanged="CmbHudSongs_SelectionChanged"/>
+
+                <Button x:Name="BtnHudNext" Grid.Column="3" Content="▶" Style="{StaticResource HudMiniBtn}" Width="26" Margin="0,0,6,0" ToolTip="下一首 (快捷键)" Click="BtnHudNext_Click"/>
+
+                <TextBlock x:Name="TxtSongIndex" Grid.Column="4" Text="1/11" Foreground="#94A3B8" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11" VerticalAlignment="Center" Margin="0,0,7,0"/>
+
+                <Button x:Name="BtnHudPlayPause" Grid.Column="5" Content="▶ 演奏" Style="{StaticResource HudMiniBtn}" Background="#065F46" BorderBrush="#10B981" Foreground="#FFFFFF" Margin="0,0,4,0" ToolTip="开始/暂停实战演奏" Click="BtnHudPlayPause_Click"/>
+
+                <Button x:Name="BtnHudStop" Grid.Column="6" Content="⏹" Style="{StaticResource HudMiniBtn}" Width="26" Background="#881337" BorderBrush="#F43F5E" Foreground="#FFFFFF" Margin="0,0,4,0" ToolTip="停止演奏" Click="BtnHudStop_Click"/>
+
+                <Button Grid.Column="7" Content="✕" Width="22" Height="22" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" Cursor="Hand" ToolTip="关闭悬浮条" Click="BtnClose_Click"/>
+            </Grid>
+
+            <!-- Row 1: Active Note + Mouse Modifiers + Upcoming + Mode Badge -->
+            <Grid Grid.Row="1" Margin="0,8,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#1E293B" CornerRadius="6" Padding="10,3" Margin="0,0,8,0">
+                    <TextBlock x:Name="TxtCurrentNote" Text="-" Foreground="#F59E0B" FontFamily="Microsoft YaHei UI" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Border x:Name="HudLmbBadge" Background="#1E293B" CornerRadius="4" Padding="5,2" Margin="0,0,4,0">
+                        <TextBlock Text="左·升" FontSize="10.5" Foreground="#CBD5E1" FontFamily="Microsoft YaHei UI"/>
+                    </Border>
+                    <Border x:Name="HudMmbBadge" Background="#1E293B" CornerRadius="4" Padding="5,2" Margin="0,0,4,0">
+                        <TextBlock Text="中·半" FontSize="10.5" Foreground="#CBD5E1" FontFamily="Microsoft YaHei UI"/>
+                    </Border>
+                    <Border x:Name="HudRmbBadge" Background="#1E293B" CornerRadius="4" Padding="5,2">
+                        <TextBlock Text="右·降" FontSize="10.5" Foreground="#CBD5E1" FontFamily="Microsoft YaHei UI"/>
+                    </Border>
+                </StackPanel>
+
+                <TextBlock x:Name="TxtUpcoming" Grid.Column="2" Text="" Foreground="#94A3B8" FontFamily="Microsoft YaHei UI" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                <TextBlock x:Name="TxtModeBadge" Grid.Column="3" Text="待命" Foreground="#38BDF8" FontFamily="Microsoft YaHei UI" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            </Grid>
+
+            <!-- Row 2: Progress bar + Full Hotkey Hint -->
+            <Grid Grid.Row="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <ProgressBar x:Name="HudProgress" Grid.Row="0" Height="4" Minimum="0" Maximum="1" Value="0" Background="#1E293B" Foreground="#38BDF8" BorderThickness="0"/>
+                <TextBlock x:Name="TxtHotkeyHint" Grid.Row="1" Text="F9 播放/暂停  |  F10 停止  |  F7/F8 切歌  |  空白处拖拽移动" Foreground="#64748B" FontFamily="Microsoft YaHei UI" FontSize="10.5" Margin="0,5,0,0"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
