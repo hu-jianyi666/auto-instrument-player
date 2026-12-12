@@ -315,7 +315,68 @@ namespace AutoInstrumentPlayer.Models
                     "[3 1] -6/ [[-6 3]] [[0 3]] 1/ [-6 -6] | [-7 -5] 3/ [[3 -7]] [[0 -7]] -5/ [3 3]\n"
             });
 
-            // 15. 《沧海一声笑》 — Iconic flute classic showcasing mid + low + high octave!
+            // 15. 《后室小曲 (BL STUDIO HARDTEKKA)》 — added from user's sheet image
+            list.Add(new SongEntry
+            {
+                Id = "preset-backrooms",
+                Name = "后室小曲 (Hardtekka)",
+                Category = "内置精选",
+                Bpm = 138,
+                Notes = "按原谱完整录入（4遍循环，含低音 -4/-5/-7 右键降调与中音 5 跳跃）。",
+                ScoreText =
+                    "// 《后室小曲 (BL STUDIO HARDTEKKA)》— 按原谱完整录入\n" +
+                    "@bpm 138\n\n" +
+                    "[-4 -4 -5 1 3] -7 [5 5 1 3] -7 -\n" +
+                    "[-4 -4 -5 1 3] -7 [5 5 1 3] -7 -\n" +
+                    "[-4 -4 -5 1 3] -7 [5 5 1 3] -7 -\n" +
+                    "[-4 -4 -5 1 3] -7 [5 5 1 3] -7 -\n"
+            });
+
+            // 16. 《忘情牛肉面》 — added from user's sheet image (1=C 4/4)
+            list.Add(new SongEntry
+            {
+                Id = "preset-wangqingniuroumian",
+                Name = "忘情牛肉面",
+                Category = "内置精选",
+                Bpm = 92,
+                Notes = "按笛小笛原谱完整录入（主歌+副歌全段，还原十六分节奏、连音线与高音段）。",
+                ScoreText =
+                    "// 《忘情牛肉面》— 1=C 4/4 按原谱完整录入\n" +
+                    "@bpm 92\n\n" +
+                    "// 我用你的名字酿一杯苦酒，喝醉的甘愿也会哭的情愿\n" +
+                    "[[6 6 6 6]] [[6 6]] 5/. [[3 3 3]] 3/ [[2 1]] | 2/ [[2 1]] [2 1] 2/ [[3 5]] 3\n\n" +
+                    "// 谢谢你让我爱了痛了懂了，我不再纠缠打扰了。老板\n" +
+                    "[[5 6 6 6]] 6/ [[5 6]] 5/ [[2 2]] 2/ [[1 2]] | 3/ [[3 3]] +1/ 7// 6*1.25 0/ [[+1 +2]]\n\n" +
+                    "// 给我来碗忘情牛肉面，不放眼泪不放痛放忘情汤，我要\n" +
+                    "[[+2 +3 +3 +3]] [+3 +3] [[+3 +2 +2]] +2/ +2// +3/ | [[+1 6 6 6]] 6/ [[6 +1]] [7 5] 0/ [[+1 +2]]\n\n" +
+                    "// 忘掉曾经你所有味道，从此爱恨随意飘摇\n" +
+                    "[[+2 +3 +3 +3]] +3/ [[+3 +3]] [[+3 +2]] +2/ 0/ [[+2 +3]] | [[+1 6 6]] 6/ 5/. 5// 6*1.75\n"
+            });
+
+            // 17. 《Go don't look back》 — added from user's sheet image (1=B 4/4, 107 BPM)
+            list.Add(new SongEntry
+            {
+                Id = "preset-godontlookback",
+                Name = "Go don't look back",
+                Category = "内置精选",
+                Bpm = 107,
+                Notes = "按笛子简谱原谱完整录入（107 BPM，含倚音装饰、附点与轻柔回放收尾）。",
+                ScoreText =
+                    "// 《Go don't look back》— Kyuahi Reirne (4/4, 107 BPM)\n" +
+                    "@bpm 107\n\n" +
+                    "// 弱起\n" +
+                    "+1/// 7*0.375 | 0/ 6= 6/. +1// [6 5] | 3 5 - [2 1]\n\n" +
+                    "// 续句\n" +
+                    "2= 3/ 5 6/// 5*0.375 4/ | 3*2.5 3/ [+1 7]\n\n" +
+                    "// 变奏\n" +
+                    "6 - 6/. +1// [6 5] | 3 5 - [2 3]\n\n" +
+                    "// 收句\n" +
+                    "5= 6/ 7/. +1// [7 5] | 6/. 0/\n\n" +
+                    "// 回放\n" +
+                    "3/ [+1 7] | 0/ 6= 6/.\n"
+            });
+
+            // 18. 《沧海一声笑》 — Iconic flute classic showcasing mid + low + high octave!
             list.Add(new SongEntry
             {
                 Id = "preset-canghai",

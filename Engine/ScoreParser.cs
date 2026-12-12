@@ -161,8 +161,20 @@ namespace AutoInstrumentPlayer.Engine
 
         private static string StripComments(string line)
         {
-            int idx = line.IndexOf("//", StringComparison.Ordinal);
-            if (idx >= 0) line = line.Substring(0, idx);
+            // Only treat "//" as a comment when at start of line or preceded by whitespace,
+            // so note duration suffixes like "5//" (1/4 beat) or "+1///" (1/8 beat) are preserved!
+            int searchFrom = 0;
+            while (searchFrom < line.Length)
+            {
+                int idx = line.IndexOf("//", searchFrom, StringComparison.Ordinal);
+                if (idx < 0) break;
+                if (idx == 0 || char.IsWhiteSpace(line[idx - 1]))
+                {
+                    line = line.Substring(0, idx);
+                    break;
+                }
+                searchFrom = idx + 2;
+            }
             int semiIdx = line.IndexOf(';');
             if (semiIdx >= 0) line = line.Substring(0, semiIdx);
             return line;
