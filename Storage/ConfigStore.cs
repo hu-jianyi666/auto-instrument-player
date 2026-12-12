@@ -90,28 +90,33 @@ namespace AutoInstrumentPlayer.Storage
         {
             List<SongEntry> defaults = PresetSongs.GetDefaultSongs();
             bool added = false;
-            int insertPos = Math.Min(1, config.Songs.Count);
+            int insertPos = 0;
+
             for (int i = 0; i < defaults.Count; i++)
             {
                 SongEntry def = defaults[i];
-                if (def.Id == "preset-pipaqu" ||
-                    def.Id == "preset-jingwei" ||
-                    def.Id == "preset-tianruoyouqing" ||
-                    def.Id == "preset-masquerade" ||
-                    def.Id == "preset-nianlun" ||
-                    def.Id == "preset-qinghuaci")
+                if (string.IsNullOrEmpty(def.Id) || !def.Id.StartsWith("preset-")) continue;
+
+                int existingIdx = -1;
+                for (int j = 0; j < config.Songs.Count; j++)
                 {
-                    bool exists = false;
-                    for (int j = 0; j < config.Songs.Count; j++)
+                    if (config.Songs[j].Id == def.Id)
                     {
-                        if (config.Songs[j].Id == def.Id) { exists = true; break; }
+                        existingIdx = j;
+                        break;
                     }
-                    if (!exists)
-                    {
-                        config.Songs.Insert(Math.Min(insertPos, config.Songs.Count), def);
-                        insertPos++;
-                        added = true;
-                    }
+                }
+
+                if (existingIdx >= 0)
+                {
+                    insertPos = Math.Max(insertPos, existingIdx + 1);
+                }
+                else
+                {
+                    int pos = Math.Min(insertPos, config.Songs.Count);
+                    config.Songs.Insert(pos, def);
+                    insertPos = pos + 1;
+                    added = true;
                 }
             }
             return added;
