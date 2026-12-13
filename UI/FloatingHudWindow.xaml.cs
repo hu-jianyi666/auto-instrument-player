@@ -161,15 +161,15 @@ namespace AutoInstrumentPlayer.UI
             _prevHotkey = prevSong;
             _nextHotkey = nextSong;
             _toggleHudHotkey = toggleHud;
-            BtnHudQuickHide.Content = string.Format("隐藏({0})", _toggleHudHotkey);
+            BtnHudQuickHide.ToolTip = string.Format("一键隐藏悬浮条 ({0})，兼容 NVIDIA 录屏，再按 {0} 重新呼出", _toggleHudHotkey);
             RefreshFooterHint();
         }
 
         private void RefreshFooterHint()
         {
-            string extra = _obsDwmHide ? "  |  OBS隐身中" : "  |  拖拽移动";
+            string extra = _obsDwmHide ? " · OBS隐身" : " · 拖拽";
             TxtHotkeyHint.Text = string.Format(
-                "{0} 播/停  |  {1} 停  |  {2}/{3} 切歌  |  {4} 显隐{5}",
+                "{0}播/停 · {1}停 · {2}/{3}切 · {4}隐{5}",
                 _playHotkey, _stopHotkey, _prevHotkey, _nextHotkey, _toggleHudHotkey, extra);
         }
 
@@ -185,19 +185,19 @@ namespace AutoInstrumentPlayer.UI
             {
                 StatusDot.Fill = new SolidColorBrush(Color.FromRgb(16, 185, 129));
                 TxtModeBadge.Text = snap.Mode == PlaybackMode.LiveGameInput
-                    ? string.Format("实战 · {0} BPM", snap.EffectiveBpm)
-                    : string.Format("试听 · {0} BPM", snap.EffectiveBpm);
+                    ? string.Format("{0} BPM", snap.EffectiveBpm)
+                    : string.Format("试听 {0}", snap.EffectiveBpm);
                 TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
-                BtnHudPlayPause.Content = "⏸ 暂停";
+                BtnHudPlayPause.Content = "⏸";
                 BtnHudPlayPause.Background = new SolidColorBrush(Color.FromRgb(146, 64, 14));
                 BtnHudPlayPause.BorderBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
             }
             else if (snap.State == PlaybackState.Paused)
             {
                 StatusDot.Fill = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                TxtModeBadge.Text = "已暂停";
+                TxtModeBadge.Text = "暂停";
                 TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
-                BtnHudPlayPause.Content = "▶ 继续";
+                BtnHudPlayPause.Content = "▶";
                 BtnHudPlayPause.Background = new SolidColorBrush(Color.FromRgb(6, 95, 70));
                 BtnHudPlayPause.BorderBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
             }
@@ -206,7 +206,7 @@ namespace AutoInstrumentPlayer.UI
                 StatusDot.Fill = new SolidColorBrush(Color.FromRgb(100, 116, 139));
                 TxtModeBadge.Text = "待命";
                 TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
-                BtnHudPlayPause.Content = "▶ 演奏";
+                BtnHudPlayPause.Content = "▶";
                 BtnHudPlayPause.Background = new SolidColorBrush(Color.FromRgb(6, 95, 70));
                 BtnHudPlayPause.BorderBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
             }

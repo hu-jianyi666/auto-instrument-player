@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
 using AutoInstrumentPlayer.Engine;
@@ -16,6 +18,9 @@ namespace AutoInstrumentPlayer.UI
 {
     public partial class MainWindow : Window
     {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         private AppConfig _config;
         private SongEntry _selectedSong;
         private ParsedScore _parsedScore;
@@ -61,6 +66,15 @@ namespace AutoInstrumentPlayer.UI
 
             SourceInitialized += delegate
             {
+                try
+                {
+                    IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                    int dark = 1;
+                    DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
+                    int captionColor = 0x00150E0A; // COLORREF BGR for #0A0E15
+                    DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int)); // DWMWA_CAPTION_COLOR (Win11)
+                }
+                catch { }
                 _hotkeys.AttachWindow(this);
                 UpdateHotkeyHeaderText();
             };

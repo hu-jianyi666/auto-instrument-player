@@ -5,18 +5,32 @@
         Icon="/Assets/app-icon.ico"
         Width="1220" Height="820"
         MinWidth="1040" MinHeight="700"
-        Background="#0D1117"
+        Background="#0A0E15"
         WindowStartupLocation="CenterScreen"
         Closing="Window_Closing">
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="58"/>
+            <RowDefinition Height="62"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="174"/>
         </Grid.RowDefinitions>
 
         <!-- ==================== TOP HEADER BAR ==================== -->
-        <Border Grid.Row="0" Background="#121822" BorderBrush="#243044" BorderThickness="0,0,0,1" Padding="18,0">
+        <Border Grid.Row="0" BorderThickness="0,0,0,1" Padding="18,0">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#121722" Offset="0"/>
+                    <GradientStop Color="#161D2C" Offset="0.5"/>
+                    <GradientStop Color="#101520" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#66EF4444" Offset="0"/>
+                    <GradientStop Color="#33263245" Offset="0.45"/>
+                    <GradientStop Color="#5538BDF8" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.BorderBrush>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -94,7 +108,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: SONG LIBRARY -->
-            <Border Grid.Column="0" Background="#151B25" BorderBrush="#263245" BorderThickness="1" CornerRadius="10" Padding="12">
+            <Border Grid.Column="0" Background="#111722" BorderBrush="#222E42" BorderThickness="1" CornerRadius="12" Padding="12">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -103,36 +117,46 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="0,0,0,8">
-                        <TextBlock Text="曲谱库" FontFamily="Microsoft YaHei UI" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TxtSongCount" Text="5 首" FontSize="11.5" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <Grid Grid.Row="0" Margin="2,0,2,8">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="3" Height="14" CornerRadius="1.5" Background="#EF4444" Margin="0,0,7,0"/>
+                            <TextBlock Text="曲谱库" FontFamily="Microsoft YaHei UI" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Background="#172030" CornerRadius="10" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtSongCount" Text="24 首" FontSize="11" Foreground="#38BDF8" FontWeight="SemiBold"/>
+                        </Border>
                     </Grid>
 
-                    <TextBox x:Name="TxtSearchSong" Grid.Row="1" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,8" TextChanged="TxtSearchSong_TextChanged" ToolTip="按曲名搜索曲谱"/>
+                    <TextBox x:Name="TxtSearchSong" Grid.Row="1" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,8" TextChanged="TxtSearchSong_TextChanged" ToolTip="按曲名或分类快速搜索曲谱"/>
 
                     <ListBox x:Name="LstSongs" Grid.Row="2"
-                             Background="#10151E" BorderBrush="#243044" BorderThickness="1"
+                             Background="#0C111A" BorderBrush="#1F2B3E" BorderThickness="1"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              SelectionChanged="LstSongs_SelectionChanged">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="Padding" Value="0"/>
-                                <Setter Property="Margin" Value="3,2"/>
+                                <Setter Property="Margin" Value="4,2.5"/>
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 <Setter Property="Background" Value="Transparent"/>
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="ItemBd" Background="#161E2B" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="9,7" Cursor="Hand">
-                                                <ContentPresenter/>
+                                            <Border x:Name="ItemBd" Background="#131B28" BorderBrush="#1C2739" BorderThickness="1" CornerRadius="8" Padding="10,7" Cursor="Hand">
+                                                <Grid>
+                                                    <Border x:Name="SelBar" Width="3" HorizontalAlignment="Left" VerticalAlignment="Stretch" CornerRadius="1.5" Background="Transparent" Margin="-10,-7,0,-7"/>
+                                                    <ContentPresenter/>
+                                                </Grid>
                                             </Border>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="ItemBd" Property="Background" Value="#1E293B"/>
+                                                    <Setter TargetName="ItemBd" Property="Background" Value="#1A2538"/>
+                                                    <Setter TargetName="ItemBd" Property="BorderBrush" Value="#2D3F5C"/>
                                                 </Trigger>
                                                 <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="ItemBd" Property="Background" Value="#172A45"/>
+                                                    <Setter TargetName="ItemBd" Property="Background" Value="#17263D"/>
                                                     <Setter TargetName="ItemBd" Property="BorderBrush" Value="#38BDF8"/>
+                                                    <Setter TargetName="SelBar" Property="Background" Value="#EF4444"/>
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -148,10 +172,12 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Text="{Binding Name}" Foreground="#F1F5F9" FontFamily="Microsoft YaHei UI" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,3,0,0">
-                                        <TextBlock Text="{Binding Category}" Foreground="#38BDF8" FontSize="10.5" FontFamily="Microsoft YaHei UI" Margin="0,0,8,0"/>
-                                        <TextBlock Text="{Binding Bpm, StringFormat={}{0} BPM}" Foreground="#94A3B8" FontSize="10.5" FontFamily="Microsoft YaHei UI"/>
-                                    </StackPanel>
+                                    <Grid Grid.Row="1" Margin="0,4,0,0">
+                                        <Border Background="#1B283C" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding Category}" Foreground="#38BDF8" FontSize="10" FontFamily="Microsoft YaHei UI"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Bpm, StringFormat={}{0} BPM}" Foreground="#8A9BB5" FontSize="10.5" FontFamily="Consolas, Microsoft YaHei UI" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    </Grid>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -185,7 +211,7 @@
             </Border>
 
             <!-- RIGHT WORKSPACE: TABS -->
-            <Border Grid.Column="2" Background="#151B25" BorderBrush="#263245" BorderThickness="1" CornerRadius="10" Padding="14,8,14,12">
+            <Border Grid.Column="2" Background="#111722" BorderBrush="#222E42" BorderThickness="1" CornerRadius="12" Padding="15,8,15,12">
                 <TabControl Background="Transparent" BorderThickness="0">
                     <!-- ==================== TAB 1: SCORE STUDIO ==================== -->
                     <TabItem Header="曲谱编辑与演奏">
@@ -565,7 +591,13 @@
         </Grid>
 
         <!-- ==================== BOTTOM VIRTUAL INSTRUMENT DECK (MIRRORS GAME UI) ==================== -->
-        <Border Grid.Row="2" Background="#121822" BorderBrush="#263245" BorderThickness="0,1,0,0" Padding="18,10">
+        <Border Grid.Row="2" BorderBrush="#222E42" BorderThickness="0,1,0,0" Padding="18,10">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#121824" Offset="0"/>
+                    <GradientStop Color="#0B0F17" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
