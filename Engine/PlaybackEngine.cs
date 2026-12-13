@@ -183,6 +183,13 @@ namespace AutoInstrumentPlayer.Engine
                     return;
                 }
 
+                // Route to Suona Vertical Mouse Pitch Slider Engine when selected!
+                if (_settings.InstrumentMode == (int)InstrumentPlayMode.SuonaMouseSlider)
+                {
+                    RunSuonaSliderLoop(liveMode);
+                    return;
+                }
+
                 bool virtualLeftHeld = false;
                 bool virtualMiddleHeld = false;
                 bool virtualRightHeld = false;
@@ -403,6 +410,262 @@ namespace AutoInstrumentPlayer.Engine
                 {
                     Win32Input.timeEndPeriod(1);
                 }
+            }
+        }
+
+        public static int ComputeBestSuonaTranspose(ParsedScore score, bool autoFitOctave, int manualShift)
+        {
+            if (score == null || score.Events == null) return manualShift;
+            if (!autoFitOctave) return manualShift;
+
+            // Suona vertical bar spans 24 semitones: Low 1 (MIDI 48) -> Mid 1 (MIDI 60) -> High 1 (MIDI 72)
+            int[] candidateOctaves = new int[] { 0, -12, 12 };
+            int bestShift = 0;
+            int bestScore = int.MinValue;
+
+            for (int c = 0; c < candidateOctaves.Length; c++)
+            {
+                int shift = candidateOctaves[c] + manualShift;
+                int inRange = 0;
+                double distFromCenter = 0.0;
+                int total = 0;
+
+                for (int i = 0; i < score.Events.Count; i++)
+                {
+                    if (score.Events[i].IsRest) continue;
+                    int m = score.Events[i].Notes[0].ToMidiNote() + shift;
+                    total++;
+                    if (m >= 48 && m <= 72) inRange++;
+                    distFromCenter += Math.Abs(m - 60);
+                }
+
+                int sc = inRange * 1000 - (int)(distFromCenter / Math.Max(1, total) * 10);
+                if (sc > bestScore)
+                {
+                    bestScore = sc;
+                    bestShift = shift;
+                }
+            }
+
+            return bestShift;
+        }
+
+        public static void ComputeSuonaSliderPosition(
+            int midiNote,
+            int topX, int topY,
+            int bottomX, int bottomY,
+            out int targetX, out int targetY)
+        {
+            int clamped = midiNote;
+            while (clamped < 48) clamped += 12;
+            while (clamped > 72) clamped -= 12;
+
+            // Linear chromatic mapping: 48 (Low 1) = 0.0 -> 60 (Mid 1) = 0.5 -> 72 (High 1) = 1.0
+            double ratio = (clamped - 48) / 24.0;
+            targetX = (int)Math.Round(bottomX + ratio * (topX - bottomX));
+            targetY = (int)Math.Round(bottomY + ratio * (topY - bottomY));
+        }
+
+        private void RunSuonaSliderLoop(bool liveMode)
+        {
+            int transpose = ComputeBestSuonaTranspose(_currentScore, _settings.SuonaAutoFitOctave, _settings.SuonaTransposeSemitones);
+            bool useRelative = _settings.SuonaUseRelativeDrag;
+            bool holdAcross = _settings.SuonaHoldAcrossNotes;
+            int slideSteps = Math.Max(1, Math.Min(20, _settings.SuonaSlideSteps));
+            int pxPerSemitone = Math.Max(4, Math.Min(100, _settings.SuonaRelativePxPerSemitone));
+            int minGap = Math.Max(12, _settings.MinReleaseGapMs);
+            int previewProgram = (_settings.PreviewInstrument == 73) ? 111 : _settings.PreviewInstrument; // Default to GM 111 (Shanai/Suona) in Suona mode!
+
+            bool lmbHeld = false;
+            int lastMidi = 60; // Game slider handle starts at center Mid 1 (MIDI 60)
+            int curX, curY;
+            ComputeSuonaSliderPosition(60, _settings.SuonaTopX, _settings.SuonaTopY, _settings.SuonaBottomX, _settings.SuonaBottomY, out curX, out curY);
+
+            do
+            {
+                for (int idx = _resumeEventIndex; idx < _currentScore.Events.Count; idx++)
+                {
+                    if (_stopRequested || _pauseRequested)
+                    {
+                        _resumeEventIndex = idx;
+                        FinalizePauseOrStop(false);
+                        return;
+                    }
+
+                    ScoreEvent evt = _currentScore.Events[idx];
+                    double speed = _settings.SpeedMultiplier;
+                    if (speed < 0.25) speed = 0.25;
+                    if (speed > 3.0) speed = 3.0;
+
+                    double msPerBeat = (60000.0 / Math.Max(20, _currentScore.Bpm)) / speed;
+                    double eventDurationMs = Math.Max(35.0, evt.Beats * msPerBeat);
+                    Stopwatch eventSw = Stopwatch.StartNew();
+
+                    if (evt.IsRest)
+                    {
+                        if (lmbHeld)
+                        {
+                            if (liveMode) _input.SetMouseButton(false, false, false, false);
+                            lmbHeld = false;
+                        }
+                        EmitSnapshot(idx, "休止", BuildUpcomingText(_currentScore, idx + 1), false, false, false, new List<int>(), 0);
+                        PreciseWait(eventSw, eventDurationMs);
+                        continue;
+                    }
+
+                    // Suona is monophonic: take primary melody note and fold cleanly into 48..72
+                    int rawMidi = evt.Notes[0].ToMidiNote() + transpose;
+                    int targetMidi = rawMidi;
+                    while (targetMidi < 48) targetMidi += 12;
+                    while (targetMidi > 72) targetMidi -= 12;
+
+                    NotePitch displayPitch = ScoreParser.FromMidiNote(targetMidi);
+                    int targetX, targetY;
+                    ComputeSuonaSliderPosition(targetMidi, _settings.SuonaTopX, _settings.SuonaTopY, _settings.SuonaBottomX, _settings.SuonaBottomY, out targetX, out targetY);
+
+                    if (liveMode)
+                    {
+                        // Articulation: if same pitch repeats while LMB held, briefly lift & re-press so game re-tongues the note!
+                        if (lmbHeld && targetMidi == lastMidi)
+                        {
+                            _input.SetMouseButton(false, false, false, false);
+                            lmbHeld = false;
+                            PreciseSleep(Math.Min(minGap, (int)Math.Max(10, eventDurationMs * 0.25)));
+                        }
+
+                        if (!lmbHeld)
+                        {
+                            if (!useRelative)
+                            {
+                                _input.MoveMouseAbsolute(targetX, targetY);
+                                curX = targetX;
+                                curY = targetY;
+                            }
+                            else
+                            {
+                                // Relative mode: drag from handle center (60) after pressing LMB
+                                _input.SetMouseButton(true, false, false, false);
+                                lmbHeld = true;
+                                int initDelta = (targetMidi - 60) * pxPerSemitone;
+                                GlideMouseRelative(0, -initDelta, slideSteps);
+                                lastMidi = targetMidi;
+                            }
+
+                            if (!lmbHeld)
+                            {
+                                PreciseSleep(10);
+                                _input.SetMouseButton(true, false, false, false);
+                                lmbHeld = true;
+                            }
+                        }
+                        else
+                        {
+                            // Smooth suona glide from previous note to target pitch while holding LMB!
+                            if (!useRelative)
+                            {
+                                GlideMouseAbsolute(curX, curY, targetX, targetY, slideSteps);
+                                curX = targetX;
+                                curY = targetY;
+                            }
+                            else
+                            {
+                                int deltaSemi = targetMidi - lastMidi;
+                                GlideMouseRelative(0, -deltaSemi * pxPerSemitone, slideSteps);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        _audio.NoteOn(targetMidi, 108, previewProgram);
+                    }
+
+                    lastMidi = targetMidi;
+
+                    // Map display slot on bottom virtual deck for visual feedback
+                    List<int> visualSlot = new List<int>();
+                    visualSlot.Add((displayPitch.Octave == 1 && displayPitch.Degree == 1) ? 7 : Math.Max(0, displayPitch.Degree - 1));
+                    EmitSnapshot(
+                        idx,
+                        "唢呐 " + displayPitch.ToDisplaySymbol(),
+                        BuildUpcomingText(_currentScore, idx + 1),
+                        displayPitch.Octave > 0,
+                        displayPitch.Accidental > 0,
+                        displayPitch.Octave < 0,
+                        visualSlot,
+                        0);
+
+                    // Hold duration
+                    bool nextIsRestOrEnd = (idx + 1 >= _currentScore.Events.Count) || _currentScore.Events[idx + 1].IsRest;
+                    bool shouldReleaseAtEnd = (!holdAcross) || nextIsRestOrEnd;
+
+                    if (shouldReleaseAtEnd || !liveMode)
+                    {
+                        double ratio = Math.Max(0.45, Math.Min(0.94, _settings.SustainRatio));
+                        double holdUntil = Math.Min(eventDurationMs * ratio, Math.Max(25.0, eventDurationMs - minGap));
+                        PreciseWait(eventSw, holdUntil);
+
+                        if (liveMode && lmbHeld)
+                        {
+                            _input.SetMouseButton(false, false, false, false);
+                            lmbHeld = false;
+                        }
+                        if (!liveMode)
+                        {
+                            _audio.NoteOff(targetMidi);
+                        }
+                    }
+
+                    PreciseWait(eventSw, eventDurationMs);
+                }
+
+                _resumeEventIndex = 0;
+            }
+            while (_settings.LoopPlayback && !_stopRequested && !_pauseRequested);
+
+            _input.ReleaseAll(false);
+            _audio.AllNotesOff();
+            _state = PlaybackState.Stopped;
+            EmitSnapshot(_currentScore.Events.Count, "演奏完成", "", false, false, false, new List<int>(), 0);
+        }
+
+        private void GlideMouseAbsolute(int fromX, int fromY, int toX, int toY, int steps)
+        {
+            if (steps <= 1 || (fromX == toX && fromY == toY))
+            {
+                _input.MoveMouseAbsolute(toX, toY);
+                return;
+            }
+            for (int s = 1; s <= steps; s++)
+            {
+                if (_stopRequested || _pauseRequested) return;
+                double t = (double)s / steps;
+                int x = (int)Math.Round(fromX + (toX - fromX) * t);
+                int y = (int)Math.Round(fromY + (toY - fromY) * t);
+                _input.MoveMouseAbsolute(x, y);
+                if (s < steps) PreciseSleep(3);
+            }
+        }
+
+        private void GlideMouseRelative(int totalDx, int totalDy, int steps)
+        {
+            if (totalDx == 0 && totalDy == 0) return;
+            if (steps <= 1)
+            {
+                _input.MoveMouseRelative(totalDx, totalDy);
+                return;
+            }
+            int accX = 0;
+            int accY = 0;
+            for (int s = 1; s <= steps; s++)
+            {
+                if (_stopRequested || _pauseRequested) return;
+                double t = (double)s / steps;
+                int targetAccX = (int)Math.Round(totalDx * t);
+                int targetAccY = (int)Math.Round(totalDy * t);
+                _input.MoveMouseRelative(targetAccX - accX, targetAccY - accY);
+                accX = targetAccX;
+                accY = targetAccY;
+                if (s < steps) PreciseSleep(3);
             }
         }
 

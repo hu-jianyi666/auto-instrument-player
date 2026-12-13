@@ -230,9 +230,11 @@
                                         <CheckBox x:Name="ChkLoop" Grid.Column="6" Content="单曲循环" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
                                     </Grid>
 
-                                    <!-- Play/Preview/Pause/Stop Buttons -->
+                                    <!-- Play/Preview/Pause/Stop + Instrument Mode Switch -->
                                     <Grid Grid.Row="2">
                                         <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
@@ -241,13 +243,20 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <Button x:Name="BtnPlayLive" Grid.Column="0" Content="▶ 实战演奏 (发送键鼠)" Style="{StaticResource SuccessButtonStyle}" Padding="14,7" Margin="0,0,8,0" Click="BtnPlayLive_Click" ToolTip="点击后会有短暂倒计时以便切回游戏；在游戏内可直接按 F9 立即开始/暂停"/>
-                                        <Button x:Name="BtnAudioPreview" Grid.Column="1" Content="♪ 笛声试听 (不发键鼠)" Style="{StaticResource PrimaryButtonStyle}" Padding="14,7" Margin="0,0,8,0" Click="BtnAudioPreview_Click" ToolTip="用内置笛子音色试听当前曲谱节奏和音高，不会触发任何按键或鼠标"/>
-                                        <Button x:Name="BtnPause" Grid.Column="2" Content="⏸ 暂停" Style="{StaticResource ModernButtonStyle}" Padding="12,7" Margin="0,0,8,0" Click="BtnPause_Click"/>
-                                        <Button x:Name="BtnStop" Grid.Column="3" Content="⏹ 停止" Style="{StaticResource DangerButtonStyle}" Padding="12,7" Margin="0,0,10,0" Click="BtnStop_Click"/>
+                                        <ComboBox x:Name="CmbInstrumentMode" Grid.Column="0" Width="134" Margin="0,0,8,0" SelectionChanged="CmbInstrumentMode_SelectionChanged" ToolTip="切换笛子(键鼠按键)或唢呐(鼠标竖向音高滑条)演奏引擎">
+                                            <ComboBoxItem Content="笛子 · 键鼠按键"/>
+                                            <ComboBoxItem Content="唢呐 · 鼠标滑条"/>
+                                        </ComboBox>
 
-                                        <TextBlock x:Name="TxtPlaybackBanner" Grid.Column="4" Text="待命 · 游戏内按 F9 开始/暂停" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                        <Button x:Name="BtnSaveSong" Grid.Column="5" Content="保存曲谱" Style="{StaticResource ModernButtonStyle}" Padding="12,6" Click="BtnSaveSong_Click"/>
+                                        <Button x:Name="BtnQuickCalibSuona" Grid.Column="1" Content="🎯 校准滑条" Style="{StaticResource ModernButtonStyle}" Padding="9,6" Margin="0,0,8,0" Visibility="Collapsed" Click="BtnStartSuonaCalibration_Click" ToolTip="2步校准游戏内唢呐滑条的高音1与低音1坐标（游戏内按 F4 记录）"/>
+
+                                        <Button x:Name="BtnPlayLive" Grid.Column="2" Content="▶ 实战演奏" Style="{StaticResource SuccessButtonStyle}" Padding="13,7" Margin="0,0,7,0" Click="BtnPlayLive_Click" ToolTip="点击后会有短暂倒计时以便切回游戏；在游戏内可直接按 F9 立即开始/暂停"/>
+                                        <Button x:Name="BtnAudioPreview" Grid.Column="3" Content="♪ 试听" Style="{StaticResource PrimaryButtonStyle}" Padding="12,7" Margin="0,0,7,0" Click="BtnAudioPreview_Click" ToolTip="本地音色试听当前曲谱节奏和音高，不会触发任何按键或鼠标"/>
+                                        <Button x:Name="BtnPause" Grid.Column="4" Content="⏸ 暂停" Style="{StaticResource ModernButtonStyle}" Padding="10,7" Margin="0,0,7,0" Click="BtnPause_Click"/>
+                                        <Button x:Name="BtnStop" Grid.Column="5" Content="⏹ 停止" Style="{StaticResource DangerButtonStyle}" Padding="10,7" Margin="0,0,10,0" Click="BtnStop_Click"/>
+
+                                        <TextBlock x:Name="TxtPlaybackBanner" Grid.Column="6" Text="待命 · 游戏内按 F9 开始/暂停" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        <Button x:Name="BtnSaveSong" Grid.Column="7" Content="保存" Style="{StaticResource ModernButtonStyle}" Padding="11,6" Click="BtnSaveSong_Click"/>
                                     </Grid>
                                 </Grid>
                             </Border>
@@ -408,6 +417,7 @@
                                                 <TextBlock Text="本地试听音色 (Windows GM 合成器):" Foreground="#CBD5E1" FontSize="12" Margin="0,0,0,4"/>
                                                 <ComboBox x:Name="CmbPreviewInstrument" SelectionChanged="SettingsControl_Changed">
                                                     <ComboBoxItem Tag="73" Content="竹笛 / 长笛 (Flute)"/>
+                                                    <ComboBoxItem Tag="111" Content="唢呐 (Shanai / Suona)"/>
                                                     <ComboBoxItem Tag="75" Content="排箫 (Pan Flute)"/>
                                                     <ComboBoxItem Tag="0" Content="大钢琴 (Grand Piano)"/>
                                                     <ComboBoxItem Tag="107" Content="古筝 (Koto)"/>
@@ -441,6 +451,68 @@
                                                 <TextBox x:Name="TxtCountdownMs" Style="{StaticResource DarkTextBoxStyle}" Text="2000" TextChanged="TimingText_Changed" ToolTip="点击界面按钮启动时的切屏倒计时；在游戏内按 F9 将立即开始"/>
                                             </StackPanel>
                                         </UniformGrid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Section 4: Suona Vertical Pitch Slider Calibration & Settings -->
+                                <Border Background="#1B2331" BorderBrush="#2A374C" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <TextBlock Text="唢呐模式 · 鼠标竖向音高滑条校准（低音1 ~ 中音1 ~ 高音1，共24半音）" FontSize="13.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center"/>
+                                            <Button x:Name="BtnStartSuonaCalib" Content="🎯 开始2点校准 (进游戏按 F4)" Style="{StaticResource PrimaryButtonStyle}" Padding="10,4" HorizontalAlignment="Right" Click="BtnStartSuonaCalibration_Click"/>
+                                        </Grid>
+
+                                        <TextBlock x:Name="TxtSuonaCalibStatus" Text="校准步骤：点击右侧按钮 → 切回游戏打开唢呐滑条 → 鼠标指到最上方长刻度「高音1」按 F4 → 再指到最下方长刻度「低音1」按 F4 即可完成。" Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                                        <UniformGrid Columns="4" Margin="0,0,0,10">
+                                            <StackPanel Margin="0,0,8,0">
+                                                <TextBlock Text="高音1 坐标 X:" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="TxtSuonaTopX" Style="{StaticResource DarkTextBoxStyle}" Text="1480" TextChanged="SuonaSettingsText_Changed"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,8,0">
+                                                <TextBlock Text="高音1 坐标 Y (上):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="TxtSuonaTopY" Style="{StaticResource DarkTextBoxStyle}" Text="240" TextChanged="SuonaSettingsText_Changed"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,8,0">
+                                                <TextBlock Text="低音1 坐标 X:" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="TxtSuonaBottomX" Style="{StaticResource DarkTextBoxStyle}" Text="1480" TextChanged="SuonaSettingsText_Changed"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,0,0">
+                                                <TextBlock Text="低音1 坐标 Y (下):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="TxtSuonaBottomY" Style="{StaticResource DarkTextBoxStyle}" Text="760" TextChanged="SuonaSettingsText_Changed"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="16"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="唢呐滑动控制方式:" Foreground="#CBD5E1" FontSize="12" Margin="0,0,0,4"/>
+                                                <ComboBox x:Name="CmbSuonaDragMode" SelectionChanged="SettingsControl_Changed" Margin="0,0,0,8">
+                                                    <ComboBoxItem Content="绝对坐标拖拽 (推荐 · 精准定位滑块刻度)"/>
+                                                    <ComboBoxItem Content="相对位移滑动 (备用 · 无光标锁视角上下推鼠标)"/>
+                                                </ComboBox>
+                                                <CheckBox x:Name="ChkSuonaHoldAcross" Content="连音滑奏（连续音符保持按住左键滑动，同音自动短断换气）" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed" Margin="0,0,0,5"/>
+                                                <CheckBox x:Name="ChkSuonaAutoFit" Content="自动移调适配 24 半音滑条区间（如《大东北我的家乡》自动落入黄金区）" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            </StackPanel>
+                                            <UniformGrid Grid.Column="2" Columns="1">
+                                                <StackPanel Margin="0,0,0,6">
+                                                    <TextBlock Text="滑音平滑步数 (1=瞬跳, 6=丝滑唢呐滑音):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="TxtSuonaSlideSteps" Style="{StaticResource DarkTextBoxStyle}" Text="6" TextChanged="SuonaSettingsText_Changed"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,0,6">
+                                                    <TextBlock Text="相对模式每半音像素 (px):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="TxtSuonaRelPx" Style="{StaticResource DarkTextBoxStyle}" Text="22" TextChanged="SuonaSettingsText_Changed"/>
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="手动移调半音 (-12 ~ +12):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="TxtSuonaTranspose" Style="{StaticResource DarkTextBoxStyle}" Text="0" TextChanged="SuonaSettingsText_Changed"/>
+                                                </StackPanel>
+                                            </UniformGrid>
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

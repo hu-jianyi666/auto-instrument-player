@@ -25,7 +25,13 @@ namespace AutoInstrumentPlayer.Models
     public enum PlaybackMode
     {
         LiveGameInput = 0, // Sends real Win32 SendInput keyboard + mouse events
-        AudioPreview = 1   // Plays Windows GM Flute audio only (no keyboard/mouse input)
+        AudioPreview = 1   // Plays Windows GM Flute/Suona audio only (no keyboard/mouse input)
+    }
+
+    public enum InstrumentPlayMode
+    {
+        FluteKeyboard = 0,    // Z..M , + LMB/MMB/RMB modifiers (game flute)
+        SuonaMouseSlider = 1  // Vertical 2-octave mouse pitch slider (game suona)
     }
 
     public enum PlaybackState
@@ -195,10 +201,23 @@ namespace AutoInstrumentPlayer.Models
         public int MouseMode { get; set; }        // MouseModifierMode
         public int PressStyle { get; set; }       // NotePressStyle
         public int HighOneMode { get; set; }      // HighOneStrategy
-        public int PreviewInstrument { get; set; } // General MIDI program: 73 = Flute
+        public int PreviewInstrument { get; set; } // General MIDI program: 73 = Flute, 111 = Suona (Shanai)
         public bool ShowFloatingHud { get; set; }
         public bool ObsDwmHideHud { get; set; }    // Opt-in WDA_EXCLUDEFROMCAPTURE (OBS/Screenshot only; conflicts with NVIDIA ShadowPlay DRM check)
         public bool AlwaysOnTop { get; set; }
+
+        // Suona (唢呐) vertical mouse pitch slider settings
+        public int InstrumentMode { get; set; }            // InstrumentPlayMode
+        public bool SuonaUseRelativeDrag { get; set; }     // false = Absolute screen coords (recommended), true = Relative mouse delta
+        public int SuonaTopX { get; set; }                 // High 1 (MIDI 72) tick X
+        public int SuonaTopY { get; set; }                 // High 1 (MIDI 72) tick Y
+        public int SuonaBottomX { get; set; }              // Low 1 (MIDI 48) tick X
+        public int SuonaBottomY { get; set; }              // Low 1 (MIDI 48) tick Y
+        public int SuonaRelativePxPerSemitone { get; set; }
+        public int SuonaSlideSteps { get; set; }           // Smooth glide interpolation steps
+        public bool SuonaHoldAcrossNotes { get; set; }     // Keep LMB held for smooth suona legato glide
+        public bool SuonaAutoFitOctave { get; set; }       // Auto-shift song into slider's 2-octave range (MIDI 48..72)
+        public int SuonaTransposeSemitones { get; set; }   // Manual semitone shift
 
         public PlaybackSettings()
         {
@@ -218,6 +237,18 @@ namespace AutoInstrumentPlayer.Models
             ShowFloatingHud = false;
             ObsDwmHideHud = false;
             AlwaysOnTop = false;
+
+            InstrumentMode = (int)InstrumentPlayMode.FluteKeyboard;
+            SuonaUseRelativeDrag = false;
+            SuonaTopX = 1480;
+            SuonaTopY = 240;
+            SuonaBottomX = 1480;
+            SuonaBottomY = 760;
+            SuonaRelativePxPerSemitone = 22;
+            SuonaSlideSteps = 6;
+            SuonaHoldAcrossNotes = true;
+            SuonaAutoFitOctave = true;
+            SuonaTransposeSemitones = 0;
         }
     }
 

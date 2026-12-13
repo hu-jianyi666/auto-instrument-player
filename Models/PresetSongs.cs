@@ -432,7 +432,28 @@ namespace AutoInstrumentPlayer.Models
                     "+3 - [+3 +3] [+2 +3 +5 +4] | [+3 +4 +3] +3 -\n"
             });
 
-            // 20. 《沧海一声笑》 — Iconic flute classic showcasing mid + low + high octave!
+            // 20. 《大东北我的家乡》 — Suona test song added from user's sheet image (1=F 4/4)
+            list.Add(new SongEntry
+            {
+                Id = "preset-dadongbei",
+                Name = "大东北我的家乡 (唢呐必吹)",
+                Category = "唢呐精选",
+                Bpm = 112,
+                Notes = "按笛小笛原谱完整录入（17小节/68拍）：笛子与唢呐滑条双模式皆可吹奏（唢呐模式自动移调落入24半音滑条区间）。",
+                ScoreText =
+                    "// 《大东北我的家乡》— 1=F 4/4 按原谱完整录入（唢呐/笛子通用）\n" +
+                    "@bpm 112\n\n" +
+                    "// 大东北是 我的家乡 唢呐吹出了 美美的模样\n" +
+                    "6 6 3/ 5 5/ | 3/ 5 +1/ 6 - | 6 +1 +2/ +1 6/ | [6 5] [2 5] 3 -\n\n" +
+                    "// 哥们相聚 必须整二两 醉了月亮暖了我心肠\n" +
+                    "6 6 6/ 6= | [3 3] [1 3] 2 - | 5/. 3// 5/. 3// [5 5] [3 +1] | 6 - - -\n\n" +
+                    "// 大东北是 我的家乡 我就在这嘎达 土生土长\n" +
+                    "6 6 3/ 5 5/ | 3/ 5 +1/ 6 - | 6/ +1 [6 +2] 6 5/ | [2 3] 5/ [[6 5]] 3 -\n\n" +
+                    "// 东北人的情 东北人的爱 贼拉拉的爱你呀 我的家乡\n" +
+                    "[6 3] [6 6] 6 - | [3 2] [3 1] 2 - | [5 5] [5 5] 5/ 3 5/ | 3/ 5 +1/ 6*6\n"
+            });
+
+            // 21. 《沧海一声笑》 — Iconic flute classic showcasing mid + low + high octave!
             list.Add(new SongEntry
             {
                 Id = "preset-canghai",

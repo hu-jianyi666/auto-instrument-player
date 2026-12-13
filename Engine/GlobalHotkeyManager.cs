@@ -85,12 +85,14 @@ namespace AutoInstrumentPlayer.Engine
         private volatile ushort _toggleHudVk = 0x75; // F6
         private volatile bool _escEmergencyStop = true;
         public volatile bool IsPausedForKeyCapture = false;
+        public volatile bool IsCalibratingSuona = false;
 
         public event Action PlayPausePressed;
         public event Action StopPressed;
         public event Action PrevSongPressed;
         public event Action NextSongPressed;
         public event Action ToggleHudPressed;
+        public event Action CalibrationPointPressed;
         public event Action EscPressed;
 
         public bool IsHookInstalled
@@ -256,6 +258,7 @@ namespace AutoInstrumentPlayer.Engine
             bool prevPrev = false;
             bool prevNext = false;
             bool prevHud = false;
+            bool prevCalib = false;
             bool prevEsc = false;
 
             while (_pollRunning)
@@ -270,6 +273,7 @@ namespace AutoInstrumentPlayer.Engine
                         ushort vkNext = _nextSongVk;
                         ushort vkHud = _toggleHudVk;
                         bool escOn = _escEmergencyStop;
+                        bool calibOn = IsCalibratingSuona;
 
                         bool downPlay = IsKeyDownNow(vkPlay);
                         if (downPlay && !prevPlay) TryFireHotkey(vkPlay);
@@ -290,6 +294,18 @@ namespace AutoInstrumentPlayer.Engine
                         bool downHud = IsKeyDownNow(vkHud);
                         if (downHud && !prevHud) TryFireHotkey(vkHud);
                         prevHud = downHud;
+
+                        if (calibOn)
+                        {
+                            // F4 = 0x73 for capturing Suona top/bottom calibration points inside game
+                            bool downCalib = IsKeyDownNow(0x73);
+                            if (downCalib && !prevCalib) TryFireHotkey(0x73);
+                            prevCalib = downCalib;
+                        }
+                        else
+                        {
+                            prevCalib = false;
+                        }
 
                         if (escOn)
                         {
@@ -323,6 +339,7 @@ namespace AutoInstrumentPlayer.Engine
                    vk == _prevSongVk ||
                    vk == _nextSongVk ||
                    vk == _toggleHudVk ||
+                   (IsCalibratingSuona && vk == 0x73) ||
                    (_escEmergencyStop && vk == 0x1B);
         }
 
@@ -363,6 +380,10 @@ namespace AutoInstrumentPlayer.Engine
             else if (vk == _toggleHudVk && ToggleHudPressed != null)
             {
                 DispatchAsync(ToggleHudPressed);
+            }
+            else if (IsCalibratingSuona && vk == 0x73 && CalibrationPointPressed != null)
+            {
+                DispatchAsync(CalibrationPointPressed);
             }
             else if (_escEmergencyStop && vk == 0x1B && EscPressed != null)
             {

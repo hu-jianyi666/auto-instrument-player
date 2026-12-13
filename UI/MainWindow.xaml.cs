@@ -24,6 +24,7 @@ namespace AutoInstrumentPlayer.UI
         private FloatingHudWindow _hudWindow;
 
         private bool _isLoadingUi = true;
+        private int _suonaCalibStep = 0; // 0=idle, 1=waiting High 1 (F4), 2=waiting Low 1 (F4)
         private bool _manualPreviewLeft = false;
         private bool _manualPreviewMiddle = false;
         private bool _manualPreviewRight = false;
@@ -53,6 +54,7 @@ namespace AutoInstrumentPlayer.UI
             _hotkeys.PrevSongPressed += Hotkey_PrevSong;
             _hotkeys.NextSongPressed += Hotkey_NextSong;
             _hotkeys.ToggleHudPressed += Hotkey_ToggleHud;
+            _hotkeys.CalibrationPointPressed += Hotkey_SuonaCalibrationPoint;
             _hotkeys.EscPressed += Hotkey_EscEmergencyStop;
             ApplyHotkeysToManager();
             _hotkeys.Install();
@@ -309,6 +311,19 @@ namespace AutoInstrumentPlayer.UI
                 TxtSustainRatio.Text = s.SustainRatio.ToString("0.00", CultureInfo.InvariantCulture);
                 TxtTapHoldMs.Text = s.TapHoldMs.ToString();
                 TxtCountdownMs.Text = s.CountdownMs.ToString();
+
+                CmbInstrumentMode.SelectedIndex = Math.Max(0, Math.Min(1, s.InstrumentMode));
+                BtnQuickCalibSuona.Visibility = (s.InstrumentMode == (int)InstrumentPlayMode.SuonaMouseSlider) ? Visibility.Visible : Visibility.Collapsed;
+                CmbSuonaDragMode.SelectedIndex = s.SuonaUseRelativeDrag ? 1 : 0;
+                ChkSuonaHoldAcross.IsChecked = s.SuonaHoldAcrossNotes;
+                ChkSuonaAutoFit.IsChecked = s.SuonaAutoFitOctave;
+                TxtSuonaTopX.Text = s.SuonaTopX.ToString();
+                TxtSuonaTopY.Text = s.SuonaTopY.ToString();
+                TxtSuonaBottomX.Text = s.SuonaBottomX.ToString();
+                TxtSuonaBottomY.Text = s.SuonaBottomY.ToString();
+                TxtSuonaSlideSteps.Text = s.SuonaSlideSteps.ToString();
+                TxtSuonaRelPx.Text = s.SuonaRelativePxPerSemitone.ToString();
+                TxtSuonaTranspose.Text = s.SuonaTransposeSemitones.ToString();
 
                 UpdateHotkeyHeaderText();
                 UpdateVirtualDeckVisuals(false, false, false, new List<int>());
@@ -601,6 +616,144 @@ namespace AutoInstrumentPlayer.UI
                     ? string.Format("✓ 已显示悬浮条（按 {0} 一键隐藏）", _config.KeyBindings.ToggleHudHotkey)
                     : string.Format("✓ 已隐藏悬浮条（可放心录屏，按 {0} 重新呼出）", _config.KeyBindings.ToggleHudHotkey);
             }));
+        }
+
+        private void BtnStartSuonaCalibration_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suonaCalibStep > 0)
+            {
+                _suonaCalibStep = 0;
+                _hotkeys.IsCalibratingSuona = false;
+                BtnStartSuonaCalib.Content = "🎯 开始2点校准 (进游戏按 F4)";
+                BtnQuickCalibSuona.Content = "🎯 校准滑条";
+                TxtSuonaCalibStatus.Text = "已取消校准。";
+                return;
+            }
+
+            _engine.Stop();
+            _suonaCalibStep = 1;
+            _hotkeys.IsCalibratingSuona = true;
+            BtnStartSuonaCalib.Content = "取消校准";
+            BtnQuickCalibSuona.Content = "校准中(按F4)...";
+            string msg = "【第 1/2 步】请切回游戏打开唢呐滑条，将鼠标指到最上方长刻度【高音 1】，然后按 F4！";
+            TxtSuonaCalibStatus.Text = msg;
+            TxtSuonaCalibStatus.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+            TxtPlaybackBanner.Text = msg;
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+            if (_hudWindow != null && _hudWindow.IsVisible)
+            {
+                PlaybackStatusSnapshot snap = new PlaybackStatusSnapshot();
+                snap.SongName = "唢呐校准 1/2：指高音1按F4";
+                snap.CurrentNoteDisplay = "高音1";
+                _hudWindow.UpdateSnapshot(snap);
+            }
+        }
+
+        private void Hotkey_SuonaCalibrationPoint()
+        {
+            int cx, cy;
+            if (!Win32Input.GetCursorPosition(out cx, out cy)) return;
+
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_suonaCalibStep == 1)
+                {
+                    _config.Settings.SuonaTopX = cx;
+                    _config.Settings.SuonaTopY = cy;
+                    _isLoadingUi = true;
+                    TxtSuonaTopX.Text = cx.ToString();
+                    TxtSuonaTopY.Text = cy.ToString();
+                    _isLoadingUi = false;
+                    _suonaCalibStep = 2;
+
+                    string msg = string.Format("✓ 已记录高音1 ({0}, {1})！【第 2/2 步】请将鼠标移到最下方长刻度【低音 1】，再按 F4！", cx, cy);
+                    TxtSuonaCalibStatus.Text = msg;
+                    TxtPlaybackBanner.Text = msg;
+                    if (_hudWindow != null && _hudWindow.IsVisible)
+                    {
+                        PlaybackStatusSnapshot snap = new PlaybackStatusSnapshot();
+                        snap.SongName = "唢呐校准 2/2：指低音1按F4";
+                        snap.CurrentNoteDisplay = "低音1";
+                        _hudWindow.UpdateSnapshot(snap);
+                    }
+                    try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+                }
+                else if (_suonaCalibStep == 2)
+                {
+                    _config.Settings.SuonaBottomX = cx;
+                    _config.Settings.SuonaBottomY = cy;
+                    // If user accidentally picked bottom first and top second, auto-swap so TopY < BottomY!
+                    if (_config.Settings.SuonaTopY > _config.Settings.SuonaBottomY)
+                    {
+                        int tx = _config.Settings.SuonaTopX; int ty = _config.Settings.SuonaTopY;
+                        _config.Settings.SuonaTopX = _config.Settings.SuonaBottomX;
+                        _config.Settings.SuonaTopY = _config.Settings.SuonaBottomY;
+                        _config.Settings.SuonaBottomX = tx;
+                        _config.Settings.SuonaBottomY = ty;
+                    }
+
+                    _isLoadingUi = true;
+                    TxtSuonaTopX.Text = _config.Settings.SuonaTopX.ToString();
+                    TxtSuonaTopY.Text = _config.Settings.SuonaTopY.ToString();
+                    TxtSuonaBottomX.Text = _config.Settings.SuonaBottomX.ToString();
+                    TxtSuonaBottomY.Text = _config.Settings.SuonaBottomY.ToString();
+                    _isLoadingUi = false;
+
+                    _suonaCalibStep = 0;
+                    _hotkeys.IsCalibratingSuona = false;
+                    BtnStartSuonaCalib.Content = "🎯 开始2点校准 (进游戏按 F4)";
+                    BtnQuickCalibSuona.Content = "🎯 校准滑条";
+                    ConfigStore.Save(_config);
+
+                    int spanPx = Math.Abs(_config.Settings.SuonaBottomY - _config.Settings.SuonaTopY);
+                    string doneMsg = string.Format(
+                        "✓ 唢呐滑条校准完成！高音1({0},{1}) → 低音1({2},{3})，总长 {4}px，现在按 {5} 即可吹奏！",
+                        _config.Settings.SuonaTopX, _config.Settings.SuonaTopY,
+                        _config.Settings.SuonaBottomX, _config.Settings.SuonaBottomY,
+                        spanPx, _config.KeyBindings.PlayPauseHotkey);
+                    TxtSuonaCalibStatus.Text = doneMsg;
+                    TxtSuonaCalibStatus.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                    TxtPlaybackBanner.Text = doneMsg;
+                    TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                    if (_hudWindow != null && _hudWindow.IsVisible)
+                    {
+                        PlaybackStatusSnapshot snap = new PlaybackStatusSnapshot();
+                        snap.SongName = _selectedSong != null ? _selectedSong.Name : "校准完成";
+                        snap.CurrentNoteDisplay = "校准完成";
+                        _hudWindow.UpdateSnapshot(snap);
+                    }
+                    try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+                }
+            }));
+        }
+
+        private void CmbInstrumentMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingUi || _config == null) return;
+            _engine.Stop();
+            _config.Settings.InstrumentMode = Math.Max(0, CmbInstrumentMode.SelectedIndex);
+            bool isSuona = (_config.Settings.InstrumentMode == (int)InstrumentPlayMode.SuonaMouseSlider);
+            BtnQuickCalibSuona.Visibility = isSuona ? Visibility.Visible : Visibility.Collapsed;
+            ConfigStore.Save(_config);
+
+            TxtPlaybackBanner.Text = isSuona
+                ? "已切换【唢呐 · 鼠标滑条模式】首次使用请先点「🎯 校准滑条」记录高/低音1坐标"
+                : "已切换【笛子 · 键鼠按键模式】";
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(isSuona ? Color.FromRgb(251, 191, 36) : Color.FromRgb(56, 189, 248));
+        }
+
+        private void SuonaSettingsText_Changed(object sender, TextChangedEventArgs e)
+        {
+            if (_isLoadingUi || _config == null) return;
+            int iv;
+            if (int.TryParse(TxtSuonaTopX.Text.Trim(), out iv)) _config.Settings.SuonaTopX = iv;
+            if (int.TryParse(TxtSuonaTopY.Text.Trim(), out iv)) _config.Settings.SuonaTopY = iv;
+            if (int.TryParse(TxtSuonaBottomX.Text.Trim(), out iv)) _config.Settings.SuonaBottomX = iv;
+            if (int.TryParse(TxtSuonaBottomY.Text.Trim(), out iv)) _config.Settings.SuonaBottomY = iv;
+            if (int.TryParse(TxtSuonaSlideSteps.Text.Trim(), out iv) && iv >= 1 && iv <= 20) _config.Settings.SuonaSlideSteps = iv;
+            if (int.TryParse(TxtSuonaRelPx.Text.Trim(), out iv) && iv >= 4 && iv <= 100) _config.Settings.SuonaRelativePxPerSemitone = iv;
+            if (int.TryParse(TxtSuonaTranspose.Text.Trim(), out iv) && iv >= -24 && iv <= 24) _config.Settings.SuonaTransposeSemitones = iv;
+            ConfigStore.Save(_config);
         }
 
         private void SwitchSongByOffset(int delta)
@@ -975,6 +1128,9 @@ namespace AutoInstrumentPlayer.UI
             _config.Settings.MouseMode = Math.Max(0, CmbMouseMode.SelectedIndex);
             _config.Settings.HighOneMode = Math.Max(0, CmbHighOneMode.SelectedIndex);
             _config.Settings.PressStyle = Math.Max(0, CmbPressStyle.SelectedIndex);
+            _config.Settings.SuonaUseRelativeDrag = (CmbSuonaDragMode.SelectedIndex == 1);
+            _config.Settings.SuonaHoldAcrossNotes = (ChkSuonaHoldAcross.IsChecked == true);
+            _config.Settings.SuonaAutoFitOctave = (ChkSuonaAutoFit.IsChecked == true);
 
             ComboBoxItem instItem = CmbPreviewInstrument.SelectedItem as ComboBoxItem;
             if (instItem != null && instItem.Tag != null)
