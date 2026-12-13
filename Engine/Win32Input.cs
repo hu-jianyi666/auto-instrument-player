@@ -15,29 +15,14 @@ namespace AutoInstrumentPlayer.Engine
         private const uint KEYEVENTF_KEYUP = 0x0002;
         private const uint KEYEVENTF_SCANCODE = 0x0008;
 
-        private const uint MOUSEEVENTF_MOVE = 0x0001;
         private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
         private const uint MOUSEEVENTF_LEFTUP = 0x0004;
         private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
         private const uint MOUSEEVENTF_RIGHTUP = 0x0010;
         private const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
         private const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
-        private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
-        private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
-
-        private const int SM_XVIRTUALSCREEN = 76;
-        private const int SM_YVIRTUALSCREEN = 77;
-        private const int SM_CXVIRTUALSCREEN = 78;
-        private const int SM_CYVIRTUALSCREEN = 79;
 
         private const uint MAPVK_VK_TO_VSC = 0;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT
-        {
-            public int X;
-            public int Y;
-        }
 
         public static readonly IntPtr SYNTHETIC_TAG = new IntPtr(0x504C4159);
 
@@ -93,17 +78,6 @@ namespace AutoInstrumentPlayer.Engine
 
         [DllImport("user32.dll")]
         private static extern uint MapVirtualKey(uint uCode, uint uMapType);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetCursorPos(out POINT lpPoint);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetCursorPos(int X, int Y);
-
-        [DllImport("user32.dll")]
-        private static extern int GetSystemMetrics(int nIndex);
 
         [DllImport("winmm.dll")]
         public static extern uint timeBeginPeriod(uint uPeriod);
@@ -168,61 +142,6 @@ namespace AutoInstrumentPlayer.Engine
             {
                 return false;
             }
-        }
-
-        public static bool GetCursorPosition(out int x, out int y)
-        {
-            POINT pt;
-            if (GetCursorPos(out pt))
-            {
-                x = pt.X;
-                y = pt.Y;
-                return true;
-            }
-            x = 0;
-            y = 0;
-            return false;
-        }
-
-        public void MoveMouseAbsolute(int screenX, int screenY)
-        {
-            int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            int vw = Math.Max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
-            int vh = Math.Max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
-
-            int normX = (int)Math.Round(((screenX - vx) * 65535.0) / Math.Max(1, vw - 1));
-            int normY = (int)Math.Round(((screenY - vy) * 65535.0) / Math.Max(1, vh - 1));
-            if (normX < 0) normX = 0;
-            if (normX > 65535) normX = 65535;
-            if (normY < 0) normY = 0;
-            if (normY > 65535) normY = 65535;
-
-            SetCursorPos(screenX, screenY);
-
-            INPUT[] inputs = new INPUT[1];
-            inputs[0].type = INPUT_MOUSE;
-            inputs[0].U.mi.dx = normX;
-            inputs[0].U.mi.dy = normY;
-            inputs[0].U.mi.mouseData = 0;
-            inputs[0].U.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-            inputs[0].U.mi.time = 0;
-            inputs[0].U.mi.dwExtraInfo = SYNTHETIC_TAG;
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-        }
-
-        public void MoveMouseRelative(int dx, int dy)
-        {
-            if (dx == 0 && dy == 0) return;
-            INPUT[] inputs = new INPUT[1];
-            inputs[0].type = INPUT_MOUSE;
-            inputs[0].U.mi.dx = dx;
-            inputs[0].U.mi.dy = dy;
-            inputs[0].U.mi.mouseData = 0;
-            inputs[0].U.mi.dwFlags = MOUSEEVENTF_MOVE;
-            inputs[0].U.mi.time = 0;
-            inputs[0].U.mi.dwExtraInfo = SYNTHETIC_TAG;
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 
         public void KeyDown(ushort vk)

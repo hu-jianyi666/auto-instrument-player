@@ -68,19 +68,6 @@ namespace AutoInstrumentPlayer.Storage
                 config.KeyBindings.NoteKeys = new string[] { "Z", "X", "C", "V", "B", "N", "M", "," };
             }
             if (config.Settings == null) config.Settings = new PlaybackSettings();
-            if (config.Settings.SuonaBottomY <= 0 && config.Settings.SuonaTopY <= 0)
-            {
-                config.Settings.SuonaTopX = 1480;
-                config.Settings.SuonaTopY = 240;
-                config.Settings.SuonaBottomX = 1480;
-                config.Settings.SuonaBottomY = 760;
-                config.Settings.SuonaRelativePxPerSemitone = 22;
-                config.Settings.SuonaSlideSteps = 6;
-                config.Settings.SuonaHoldAcrossNotes = true;
-                config.Settings.SuonaAutoFitOctave = true;
-            }
-            if (config.Settings.SuonaRelativePxPerSemitone <= 0) config.Settings.SuonaRelativePxPerSemitone = 22;
-            if (config.Settings.SuonaSlideSteps <= 0) config.Settings.SuonaSlideSteps = 6;
             if (config.Songs == null || config.Songs.Count == 0)
             {
                 config.Songs = PresetSongs.GetDefaultSongs();
