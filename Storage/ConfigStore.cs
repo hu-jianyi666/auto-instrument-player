@@ -59,6 +59,10 @@ namespace AutoInstrumentPlayer.Storage
             }
 
             if (config.KeyBindings == null) config.KeyBindings = new KeyBindingConfig();
+            if (string.IsNullOrWhiteSpace(config.KeyBindings.ToggleHudHotkey))
+            {
+                config.KeyBindings.ToggleHudHotkey = "F6";
+            }
             if (config.KeyBindings.NoteKeys == null || config.KeyBindings.NoteKeys.Length != 8)
             {
                 config.KeyBindings.NoteKeys = new string[] { "Z", "X", "C", "V", "B", "N", "M", "," };

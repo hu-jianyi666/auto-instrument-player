@@ -96,7 +96,7 @@
 
                 <Button x:Name="BtnHudStop" Grid.Column="6" Content="⏹" Style="{StaticResource HudMiniBtn}" Width="26" Background="#881337" BorderBrush="#F43F5E" Foreground="#FFFFFF" Margin="0,0,4,0" ToolTip="停止演奏" Click="BtnHudStop_Click"/>
 
-                <Button x:Name="BtnHudHideCapture" Grid.Column="7" Content="防录屏" Style="{StaticResource HudMiniBtn}" Margin="0,0,4,0" ToolTip="点击开启：录屏/直播/截屏时隐藏悬浮条（自己屏幕仍可见）" Click="BtnHudHideCapture_Click"/>
+                <Button x:Name="BtnHudQuickHide" Grid.Column="7" Content="隐藏(F6)" Style="{StaticResource HudMiniBtn}" Margin="0,0,4,0" ToolTip="一键隐藏悬浮条（录屏完全不可见，且绝不触发 NVIDIA 拒绝录屏；随时按 F6 重新呼出）" Click="BtnClose_Click"/>
 
                 <Button Grid.Column="8" Content="✕" Width="22" Height="22" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" Cursor="Hand" ToolTip="关闭悬浮条" Click="BtnClose_Click"/>
             </Grid>

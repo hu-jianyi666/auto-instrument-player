@@ -27,6 +27,7 @@ namespace AutoInstrumentPlayer.Engine
         private const int HOTKEY_ID_STOP = 9002;
         private const int HOTKEY_ID_PREV = 9003;
         private const int HOTKEY_ID_NEXT = 9004;
+        private const int HOTKEY_ID_TOGGLE_HUD = 9005;
 
         private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -81,6 +82,7 @@ namespace AutoInstrumentPlayer.Engine
         private volatile ushort _stopVk = 0x79;      // F10
         private volatile ushort _prevSongVk = 0x76;  // F7
         private volatile ushort _nextSongVk = 0x77;  // F8
+        private volatile ushort _toggleHudVk = 0x75; // F6
         private volatile bool _escEmergencyStop = true;
         public volatile bool IsPausedForKeyCapture = false;
 
@@ -88,6 +90,7 @@ namespace AutoInstrumentPlayer.Engine
         public event Action StopPressed;
         public event Action PrevSongPressed;
         public event Action NextSongPressed;
+        public event Action ToggleHudPressed;
         public event Action EscPressed;
 
         public bool IsHookInstalled
@@ -150,12 +153,13 @@ namespace AutoInstrumentPlayer.Engine
             ReregisterSystemHotkeys();
         }
 
-        public void UpdateHotkeys(string playPause, string stop, string prevSong, string nextSong, bool escStop)
+        public void UpdateHotkeys(string playPause, string stop, string prevSong, string nextSong, string toggleHud, bool escStop)
         {
             _playPauseVk = ScoreParser.ParseVirtualKey(playPause);
             _stopVk = ScoreParser.ParseVirtualKey(stop);
             _prevSongVk = ScoreParser.ParseVirtualKey(prevSong);
             _nextSongVk = ScoreParser.ParseVirtualKey(nextSong);
+            _toggleHudVk = ScoreParser.ParseVirtualKey(toggleHud);
             _escEmergencyStop = escStop;
 
             ReregisterSystemHotkeys();
@@ -172,6 +176,7 @@ namespace AutoInstrumentPlayer.Engine
             if (_stopVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_STOP, MOD_NOREPEAT, _stopVk)) ok++;
             if (_prevSongVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_PREV, MOD_NOREPEAT, _prevSongVk)) ok++;
             if (_nextSongVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_NEXT, MOD_NOREPEAT, _nextSongVk)) ok++;
+            if (_toggleHudVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_TOGGLE_HUD, MOD_NOREPEAT, _toggleHudVk)) ok++;
             _registeredCount = ok;
         }
 
@@ -182,6 +187,7 @@ namespace AutoInstrumentPlayer.Engine
             try { UnregisterHotKey(_windowHandle, HOTKEY_ID_STOP); } catch { }
             try { UnregisterHotKey(_windowHandle, HOTKEY_ID_PREV); } catch { }
             try { UnregisterHotKey(_windowHandle, HOTKEY_ID_NEXT); } catch { }
+            try { UnregisterHotKey(_windowHandle, HOTKEY_ID_TOGGLE_HUD); } catch { }
             _registeredCount = 0;
         }
 
@@ -208,6 +214,11 @@ namespace AutoInstrumentPlayer.Engine
                 else if (id == HOTKEY_ID_NEXT)
                 {
                     TryFireHotkey(_nextSongVk);
+                    handled = true;
+                }
+                else if (id == HOTKEY_ID_TOGGLE_HUD)
+                {
+                    TryFireHotkey(_toggleHudVk);
                     handled = true;
                 }
             }
@@ -244,6 +255,7 @@ namespace AutoInstrumentPlayer.Engine
             bool prevStop = false;
             bool prevPrev = false;
             bool prevNext = false;
+            bool prevHud = false;
             bool prevEsc = false;
 
             while (_pollRunning)
@@ -256,6 +268,7 @@ namespace AutoInstrumentPlayer.Engine
                         ushort vkStop = _stopVk;
                         ushort vkPrev = _prevSongVk;
                         ushort vkNext = _nextSongVk;
+                        ushort vkHud = _toggleHudVk;
                         bool escOn = _escEmergencyStop;
 
                         bool downPlay = IsKeyDownNow(vkPlay);
@@ -273,6 +286,10 @@ namespace AutoInstrumentPlayer.Engine
                         bool downNext = IsKeyDownNow(vkNext);
                         if (downNext && !prevNext) TryFireHotkey(vkNext);
                         prevNext = downNext;
+
+                        bool downHud = IsKeyDownNow(vkHud);
+                        if (downHud && !prevHud) TryFireHotkey(vkHud);
+                        prevHud = downHud;
 
                         if (escOn)
                         {
@@ -305,6 +322,7 @@ namespace AutoInstrumentPlayer.Engine
                    vk == _stopVk ||
                    vk == _prevSongVk ||
                    vk == _nextSongVk ||
+                   vk == _toggleHudVk ||
                    (_escEmergencyStop && vk == 0x1B);
         }
 
@@ -341,6 +359,10 @@ namespace AutoInstrumentPlayer.Engine
             else if (vk == _nextSongVk && NextSongPressed != null)
             {
                 DispatchAsync(NextSongPressed);
+            }
+            else if (vk == _toggleHudVk && ToggleHudPressed != null)
+            {
+                DispatchAsync(ToggleHudPressed);
             }
             else if (_escEmergencyStop && vk == 0x1B && EscPressed != null)
             {

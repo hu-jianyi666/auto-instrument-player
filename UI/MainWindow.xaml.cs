@@ -52,6 +52,7 @@ namespace AutoInstrumentPlayer.UI
             _hotkeys.StopPressed += Hotkey_Stop;
             _hotkeys.PrevSongPressed += Hotkey_PrevSong;
             _hotkeys.NextSongPressed += Hotkey_NextSong;
+            _hotkeys.ToggleHudPressed += Hotkey_ToggleHud;
             _hotkeys.EscPressed += Hotkey_EscEmergencyStop;
             ApplyHotkeysToManager();
             _hotkeys.Install();
@@ -78,7 +79,7 @@ namespace AutoInstrumentPlayer.UI
                 "NUMPAD0", "NUMPAD1", "NUMPAD2", "NUMPAD3", "NUMPAD4", "NUMPAD5", "NUMPAD6", "NUMPAD7", "NUMPAD8", "NUMPAD9"
             };
 
-            ComboBox[] combos = new ComboBox[] { CmbPlayPauseHotkey, CmbStopHotkey, CmbPrevHotkey, CmbNextHotkey };
+            ComboBox[] combos = new ComboBox[] { CmbPlayPauseHotkey, CmbStopHotkey, CmbPrevHotkey, CmbNextHotkey, CmbToggleHudHotkey };
             for (int c = 0; c < combos.Length; c++)
             {
                 combos[c].Items.Clear();
@@ -279,7 +280,7 @@ namespace AutoInstrumentPlayer.UI
                 TxtSpeedLabel.Text = string.Format(CultureInfo.InvariantCulture, "倍速 {0:0.00}x", SldSpeed.Value);
                 ChkLoop.IsChecked = s.LoopPlayback;
                 ChkFloatingHud.IsChecked = s.ShowFloatingHud;
-                ChkHideHudCapture.IsChecked = s.HideHudFromCapture;
+                ChkObsDwmHide.IsChecked = s.ObsDwmHideHud;
                 ChkAlwaysOnTop.IsChecked = s.AlwaysOnTop;
                 Topmost = s.AlwaysOnTop;
 
@@ -287,6 +288,7 @@ namespace AutoInstrumentPlayer.UI
                 CmbStopHotkey.SelectedItem = k.StopHotkey;
                 CmbPrevHotkey.SelectedItem = k.PrevSongHotkey;
                 CmbNextHotkey.SelectedItem = k.NextSongHotkey;
+                CmbToggleHudHotkey.SelectedItem = k.ToggleHudHotkey;
                 ChkEscStop.IsChecked = k.EscEmergencyStop;
 
                 for (int i = 0; i < 8; i++)
@@ -581,6 +583,23 @@ namespace AutoInstrumentPlayer.UI
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 SwitchSongByOffset(1);
+            }));
+        }
+
+        private void Hotkey_ToggleHud()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                bool nextShow = !(_hudWindow != null && _hudWindow.IsVisible);
+                _isLoadingUi = true;
+                ChkFloatingHud.IsChecked = nextShow;
+                _config.Settings.ShowFloatingHud = nextShow;
+                _isLoadingUi = false;
+                ShowOrHideHud(nextShow);
+                ConfigStore.Save(_config);
+                TxtPlaybackBanner.Text = nextShow
+                    ? string.Format("✓ 已显示悬浮条（按 {0} 一键隐藏）", _config.KeyBindings.ToggleHudHotkey)
+                    : string.Format("✓ 已隐藏悬浮条（可放心录屏，按 {0} 重新呼出）", _config.KeyBindings.ToggleHudHotkey);
             }));
         }
 
@@ -971,6 +990,7 @@ namespace AutoInstrumentPlayer.UI
             if (CmbStopHotkey.SelectedItem != null) _config.KeyBindings.StopHotkey = CmbStopHotkey.SelectedItem.ToString();
             if (CmbPrevHotkey.SelectedItem != null) _config.KeyBindings.PrevSongHotkey = CmbPrevHotkey.SelectedItem.ToString();
             if (CmbNextHotkey.SelectedItem != null) _config.KeyBindings.NextSongHotkey = CmbNextHotkey.SelectedItem.ToString();
+            if (CmbToggleHudHotkey.SelectedItem != null) _config.KeyBindings.ToggleHudHotkey = CmbToggleHudHotkey.SelectedItem.ToString();
             _config.KeyBindings.EscEmergencyStop = (ChkEscStop.IsChecked == true);
 
             ApplyHotkeysToManager();
@@ -1027,14 +1047,14 @@ namespace AutoInstrumentPlayer.UI
             ConfigStore.Save(_config);
         }
 
-        private void ChkHideHudCapture_Changed(object sender, RoutedEventArgs e)
+        private void ChkObsDwmHide_Changed(object sender, RoutedEventArgs e)
         {
             if (_isLoadingUi || _config == null) return;
-            bool hide = (ChkHideHudCapture.IsChecked == true);
-            _config.Settings.HideHudFromCapture = hide;
+            bool hide = (ChkObsDwmHide.IsChecked == true);
+            _config.Settings.ObsDwmHideHud = hide;
             if (_hudWindow != null)
             {
-                _hudWindow.SetHideFromCapture(hide);
+                _hudWindow.SetObsDwmHide(hide);
             }
             ConfigStore.Save(_config);
         }
@@ -1090,21 +1110,14 @@ namespace AutoInstrumentPlayer.UI
                     {
                         _engine.Stop();
                     };
-                    _hudWindow.HideFromCaptureToggled += delegate (bool hidden)
-                    {
-                        _isLoadingUi = true;
-                        ChkHideHudCapture.IsChecked = hidden;
-                        _config.Settings.HideHudFromCapture = hidden;
-                        _isLoadingUi = false;
-                        ConfigStore.Save(_config);
-                    };
                 }
-                _hudWindow.SetHideFromCapture(_config.Settings.HideHudFromCapture);
+                _hudWindow.SetObsDwmHide(_config.Settings.ObsDwmHideHud);
                 _hudWindow.UpdateHotkeyHint(
                     _config.KeyBindings.PlayPauseHotkey,
                     _config.KeyBindings.StopHotkey,
                     _config.KeyBindings.PrevSongHotkey,
-                    _config.KeyBindings.NextSongHotkey);
+                    _config.KeyBindings.NextSongHotkey,
+                    _config.KeyBindings.ToggleHudHotkey);
                 _hudWindow.SyncSongs(_config.Songs, _selectedSong != null ? _selectedSong.Id : "");
                 PlaybackStatusSnapshot initSnap = new PlaybackStatusSnapshot();
                 initSnap.SongName = _selectedSong != null ? _selectedSong.Name : "";
@@ -1125,18 +1138,21 @@ namespace AutoInstrumentPlayer.UI
                 _config.KeyBindings.StopHotkey,
                 _config.KeyBindings.PrevSongHotkey,
                 _config.KeyBindings.NextSongHotkey,
+                _config.KeyBindings.ToggleHudHotkey,
                 _config.KeyBindings.EscEmergencyStop);
         }
 
         private void UpdateHotkeyHeaderText()
         {
+            ChkFloatingHud.Content = string.Format("悬浮条 ({0})", _config.KeyBindings.ToggleHudHotkey);
             TxtHeaderHotkeySummary.Text = string.Format(
-                "全局快捷键：{0} 开始/暂停 · {1} 停止 · {2}/{3} 切歌{4} ｜ 监听：{5}",
+                "全局快捷键：{0} 播/停 · {1} 停 · {2}/{3} 切歌 · {4} 悬浮条显隐{5} ｜ 监听：{6}",
                 _config.KeyBindings.PlayPauseHotkey,
                 _config.KeyBindings.StopHotkey,
                 _config.KeyBindings.PrevSongHotkey,
                 _config.KeyBindings.NextSongHotkey,
-                _config.KeyBindings.EscEmergencyStop ? " · ESC 退出即停" : "",
+                _config.KeyBindings.ToggleHudHotkey,
+                _config.KeyBindings.EscEmergencyStop ? " · ESC 即停" : "",
                 _hotkeys.GetEngineStatusSummary());
 
             if (_hudWindow != null)
@@ -1145,7 +1161,8 @@ namespace AutoInstrumentPlayer.UI
                     _config.KeyBindings.PlayPauseHotkey,
                     _config.KeyBindings.StopHotkey,
                     _config.KeyBindings.PrevSongHotkey,
-                    _config.KeyBindings.NextSongHotkey);
+                    _config.KeyBindings.NextSongHotkey,
+                    _config.KeyBindings.ToggleHudHotkey);
             }
         }
 

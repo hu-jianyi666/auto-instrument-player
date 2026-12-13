@@ -166,6 +166,7 @@ namespace AutoInstrumentPlayer.Models
         public string StopHotkey { get; set; }
         public string PrevSongHotkey { get; set; }
         public string NextSongHotkey { get; set; }
+        public string ToggleHudHotkey { get; set; }
         public bool EscEmergencyStop { get; set; }
 
         public KeyBindingConfig()
@@ -175,6 +176,7 @@ namespace AutoInstrumentPlayer.Models
             StopHotkey = "F10";
             PrevSongHotkey = "F7";
             NextSongHotkey = "F8";
+            ToggleHudHotkey = "F6";
             EscEmergencyStop = true;
         }
     }
@@ -195,7 +197,7 @@ namespace AutoInstrumentPlayer.Models
         public int HighOneMode { get; set; }      // HighOneStrategy
         public int PreviewInstrument { get; set; } // General MIDI program: 73 = Flute
         public bool ShowFloatingHud { get; set; }
-        public bool HideHudFromCapture { get; set; }
+        public bool ObsDwmHideHud { get; set; }    // Opt-in WDA_EXCLUDEFROMCAPTURE (OBS/Screenshot only; conflicts with NVIDIA ShadowPlay DRM check)
         public bool AlwaysOnTop { get; set; }
 
         public PlaybackSettings()
@@ -214,7 +216,7 @@ namespace AutoInstrumentPlayer.Models
             HighOneMode = (int)HighOneStrategy.AutoSmart;
             PreviewInstrument = 73; // GM Flute
             ShowFloatingHud = false;
-            HideHudFromCapture = false;
+            ObsDwmHideHud = false;
             AlwaysOnTop = false;
         }
     }

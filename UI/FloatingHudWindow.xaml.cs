@@ -21,11 +21,12 @@ namespace AutoInstrumentPlayer.UI
         private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
         private bool _isSyncing = false;
-        private bool _hideFromCapture = false;
+        private bool _obsDwmHide = false;
         private string _playHotkey = "F9";
         private string _stopHotkey = "F10";
         private string _prevHotkey = "F7";
         private string _nextHotkey = "F8";
+        private string _toggleHudHotkey = "F6";
 
         public event Action ClosedByUser;
         public event Action<string> SongSelected;
@@ -33,11 +34,10 @@ namespace AutoInstrumentPlayer.UI
         public event Action NextSongRequested;
         public event Action PlayPauseRequested;
         public event Action StopRequested;
-        public event Action<bool> HideFromCaptureToggled;
 
-        public bool IsHiddenFromCapture
+        public bool IsObsDwmHidden
         {
-            get { return _hideFromCapture; }
+            get { return _obsDwmHide; }
         }
 
         public FloatingHudWindow()
@@ -47,7 +47,7 @@ namespace AutoInstrumentPlayer.UI
             Top = 24;
             SourceInitialized += delegate
             {
-                ApplyCaptureExclusion(_hideFromCapture);
+                ApplyCaptureExclusion(_obsDwmHide);
             };
         }
 
@@ -85,18 +85,10 @@ namespace AutoInstrumentPlayer.UI
             if (StopRequested != null) StopRequested();
         }
 
-        private void BtnHudHideCapture_Click(object sender, RoutedEventArgs e)
+        public bool SetObsDwmHide(bool hide)
         {
-            bool next = !_hideFromCapture;
-            SetHideFromCapture(next);
-            if (HideFromCaptureToggled != null) HideFromCaptureToggled(_hideFromCapture);
-        }
-
-        public bool SetHideFromCapture(bool hide)
-        {
-            _hideFromCapture = hide;
+            _obsDwmHide = hide;
             bool ok = ApplyCaptureExclusion(hide);
-            UpdateHideCaptureVisuals();
             RefreshFooterHint();
             return ok;
         }
@@ -111,33 +103,12 @@ namespace AutoInstrumentPlayer.UI
                 return SetWindowDisplayAffinity(helper.Handle, WDA_NONE);
             }
 
-            // Windows 10 2004+ / Windows 11: completely invisible in OBS/screen recordings/screenshots
+            // Note: Only for OBS / WGC / Screenshot tools. NVIDIA ShadowPlay treats WDA flags as DRM and refuses recording.
             if (SetWindowDisplayAffinity(helper.Handle, WDA_EXCLUDEFROMCAPTURE))
             {
                 return true;
             }
-            // Fallback for older Windows 10 builds
             return SetWindowDisplayAffinity(helper.Handle, WDA_MONITOR);
-        }
-
-        private void UpdateHideCaptureVisuals()
-        {
-            if (_hideFromCapture)
-            {
-                BtnHudHideCapture.Content = "✓ 隐录中";
-                BtnHudHideCapture.Background = new SolidColorBrush(Color.FromRgb(91, 33, 182));
-                BtnHudHideCapture.BorderBrush = new SolidColorBrush(Color.FromRgb(167, 139, 250));
-                BtnHudHideCapture.Foreground = new SolidColorBrush(Colors.White);
-                BtnHudHideCapture.ToolTip = "防录屏已生效：OBS/录屏/截屏中自动隐藏本悬浮条（仅自己屏幕可见），点击关闭";
-            }
-            else
-            {
-                BtnHudHideCapture.Content = "防录屏";
-                BtnHudHideCapture.Background = new SolidColorBrush(Color.FromRgb(30, 41, 59));
-                BtnHudHideCapture.BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85));
-                BtnHudHideCapture.Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240));
-                BtnHudHideCapture.ToolTip = "点击开启：录屏/直播/截屏时隐藏悬浮条（自己屏幕仍可见）";
-            }
         }
 
         private void CmbHudSongs_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -183,21 +154,23 @@ namespace AutoInstrumentPlayer.UI
             }
         }
 
-        public void UpdateHotkeyHint(string playPause, string stop, string prevSong, string nextSong)
+        public void UpdateHotkeyHint(string playPause, string stop, string prevSong, string nextSong, string toggleHud)
         {
             _playHotkey = playPause;
             _stopHotkey = stop;
             _prevHotkey = prevSong;
             _nextHotkey = nextSong;
+            _toggleHudHotkey = toggleHud;
+            BtnHudQuickHide.Content = string.Format("隐藏({0})", _toggleHudHotkey);
             RefreshFooterHint();
         }
 
         private void RefreshFooterHint()
         {
-            string capTag = _hideFromCapture ? "  |  🛡 录屏已隐藏" : "  |  空白处拖拽移动";
+            string extra = _obsDwmHide ? "  |  OBS隐身中" : "  |  拖拽移动";
             TxtHotkeyHint.Text = string.Format(
-                "{0} 播/停  |  {1} 停止  |  {2}/{3} 切歌{4}",
-                _playHotkey, _stopHotkey, _prevHotkey, _nextHotkey, capTag);
+                "{0} 播/停  |  {1} 停  |  {2}/{3} 切歌  |  {4} 显隐{5}",
+                _playHotkey, _stopHotkey, _prevHotkey, _nextHotkey, _toggleHudHotkey, extra);
         }
 
         public void UpdateSnapshot(PlaybackStatusSnapshot snap)
