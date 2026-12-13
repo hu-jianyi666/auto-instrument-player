@@ -413,7 +413,26 @@ namespace AutoInstrumentPlayer.Models
                     "[2 3 3 -6 1 1 -7] 1 - [-5 1 1 -7] 1 - -\n"
             });
 
-            // 19. 《沧海一声笑》 — Iconic flute classic showcasing mid + low + high octave!
+            // 19. 《嘉豪进行曲》 — added from user's sheet image
+            list.Add(new SongEntry
+            {
+                Id = "preset-jiahao",
+                Name = "嘉豪进行曲",
+                Category = "内置精选",
+                Bpm = 126,
+                Notes = "按原谱完整录入（51音）：前两段中音直按，后两段高音自动持续按住左键升调。",
+                ScoreText =
+                    "// 《嘉豪进行曲》— 按原谱完整录入\n" +
+                    "@bpm 126\n\n" +
+                    "// 中音段\n" +
+                    "3 - 3 [2 3 5 4] | 3 - [3 3] [2 5 6] 2 -\n" +
+                    "3 - [3 3] [2 3 5] 4 | [3 4 3 3] [3 5] 2 -\n\n" +
+                    "// 高音段 (自动持续按住左键升调)\n" +
+                    "+3 - +3 [+2 +3 +5 +4] | +3 - [+3 +3] [+2 +5 +6] +2 -\n" +
+                    "+3 - [+3 +3] [+2 +3 +5 +4] | [+3 +4 +3] +3 -\n"
+            });
+
+            // 20. 《沧海一声笑》 — Iconic flute classic showcasing mid + low + high octave!
             list.Add(new SongEntry
             {
                 Id = "preset-canghai",
