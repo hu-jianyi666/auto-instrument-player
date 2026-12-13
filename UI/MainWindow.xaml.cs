@@ -279,6 +279,7 @@ namespace AutoInstrumentPlayer.UI
                 TxtSpeedLabel.Text = string.Format(CultureInfo.InvariantCulture, "倍速 {0:0.00}x", SldSpeed.Value);
                 ChkLoop.IsChecked = s.LoopPlayback;
                 ChkFloatingHud.IsChecked = s.ShowFloatingHud;
+                ChkHideHudCapture.IsChecked = s.HideHudFromCapture;
                 ChkAlwaysOnTop.IsChecked = s.AlwaysOnTop;
                 Topmost = s.AlwaysOnTop;
 
@@ -1026,6 +1027,18 @@ namespace AutoInstrumentPlayer.UI
             ConfigStore.Save(_config);
         }
 
+        private void ChkHideHudCapture_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isLoadingUi || _config == null) return;
+            bool hide = (ChkHideHudCapture.IsChecked == true);
+            _config.Settings.HideHudFromCapture = hide;
+            if (_hudWindow != null)
+            {
+                _hudWindow.SetHideFromCapture(hide);
+            }
+            ConfigStore.Save(_config);
+        }
+
         private void ChkAlwaysOnTop_Changed(object sender, RoutedEventArgs e)
         {
             if (_isLoadingUi || _config == null) return;
@@ -1077,7 +1090,16 @@ namespace AutoInstrumentPlayer.UI
                     {
                         _engine.Stop();
                     };
+                    _hudWindow.HideFromCaptureToggled += delegate (bool hidden)
+                    {
+                        _isLoadingUi = true;
+                        ChkHideHudCapture.IsChecked = hidden;
+                        _config.Settings.HideHudFromCapture = hidden;
+                        _isLoadingUi = false;
+                        ConfigStore.Save(_config);
+                    };
                 }
+                _hudWindow.SetHideFromCapture(_config.Settings.HideHudFromCapture);
                 _hudWindow.UpdateHotkeyHint(
                     _config.KeyBindings.PlayPauseHotkey,
                     _config.KeyBindings.StopHotkey,

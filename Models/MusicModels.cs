@@ -195,6 +195,7 @@ namespace AutoInstrumentPlayer.Models
         public int HighOneMode { get; set; }      // HighOneStrategy
         public int PreviewInstrument { get; set; } // General MIDI program: 73 = Flute
         public bool ShowFloatingHud { get; set; }
+        public bool HideHudFromCapture { get; set; }
         public bool AlwaysOnTop { get; set; }
 
         public PlaybackSettings()
@@ -213,6 +214,7 @@ namespace AutoInstrumentPlayer.Models
             HighOneMode = (int)HighOneStrategy.AutoSmart;
             PreviewInstrument = 73; // GM Flute
             ShowFloatingHud = false;
+            HideHudFromCapture = false;
             AlwaysOnTop = false;
         }
     }

@@ -77,8 +77,9 @@
 
                 <!-- Right Header Controls -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <CheckBox x:Name="ChkFloatingHud" Content="悬浮提词条" Margin="0,0,14,0" Checked="ChkFloatingHud_Changed" Unchecked="ChkFloatingHud_Changed"/>
-                    <CheckBox x:Name="ChkAlwaysOnTop" Content="主窗口置顶" Margin="0,0,14,0" Checked="ChkAlwaysOnTop_Changed" Unchecked="ChkAlwaysOnTop_Changed"/>
+                    <CheckBox x:Name="ChkFloatingHud" Content="悬浮提词条" Margin="0,0,12,0" Checked="ChkFloatingHud_Changed" Unchecked="ChkFloatingHud_Changed"/>
+                    <CheckBox x:Name="ChkHideHudCapture" Content="悬浮条防录屏" Margin="0,0,12,0" ToolTip="开启后，OBS/录屏/直播/截屏画面中不会出现悬浮条（自己屏幕仍清晰可见）" Checked="ChkHideHudCapture_Changed" Unchecked="ChkHideHudCapture_Changed"/>
+                    <CheckBox x:Name="ChkAlwaysOnTop" Content="主窗口置顶" Margin="0,0,12,0" Checked="ChkAlwaysOnTop_Changed" Unchecked="ChkAlwaysOnTop_Changed"/>
                     <Button x:Name="BtnAdminStatus" Content="普通权限 · 点击以管理员重启" Style="{StaticResource ModernButtonStyle}" Padding="10,5" Click="BtnAdminStatus_Click"/>
                 </StackPanel>
             </Grid>
