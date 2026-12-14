@@ -104,7 +104,7 @@
 
                 <Button x:Name="BtnHudStop" Grid.Column="5" Content="⏹" Style="{StaticResource HudIconBtn}" Background="#881337" BorderBrush="#F43F5E" Foreground="#FFFFFF" Margin="0,0,3,0" ToolTip="停止演奏 (F10)" Click="BtnHudStop_Click"/>
 
-                <Button x:Name="BtnHudClickThrough" Grid.Column="6" Content="透" Style="{StaticResource HudIconBtn}" Foreground="#94A3B8" Margin="0,0,2,0" ToolTip="开启鼠标穿透锁定（游戏内绝不误点悬浮条；在主窗口或托盘右键可解锁）" Click="BtnHudClickThrough_Click"/>
+                <Button x:Name="BtnHudClickThrough" Grid.Column="6" Content="透" Style="{StaticResource HudIconBtn}" Foreground="#94A3B8" Margin="0,0,2,0" ToolTip="切换悬浮条半透明模式（48% / 94%），绝不锁定鼠标，随时可点、可拖动、可关闭" Click="BtnHudClickThrough_Click"/>
 
                 <Button x:Name="BtnHudQuickHide" Grid.Column="7" Content="隐" Style="{StaticResource HudIconBtn}" Foreground="#94A3B8" Margin="0,0,2,0" ToolTip="一键隐藏悬浮条 (F6)，兼容 NVIDIA 录屏，再按 F6 重新呼出" Click="BtnClose_Click"/>
 

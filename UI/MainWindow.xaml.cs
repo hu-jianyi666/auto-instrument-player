@@ -34,6 +34,29 @@ namespace AutoInstrumentPlayer.UI
 
         private bool _isLoadingUi = true;
         private bool _isSeekingDeck = false;
+        private static SolidColorBrush FreezeDeckBrush(byte r, byte g, byte b)
+        {
+            SolidColorBrush br = new SolidColorBrush(Color.FromRgb(r, g, b));
+            br.Freeze();
+            return br;
+        }
+
+        private static readonly SolidColorBrush DeckWhite = FreezeDeckBrush(255, 255, 255);
+        private static readonly SolidColorBrush DeckTextMid = FreezeDeckBrush(241, 245, 249);
+        private static readonly SolidColorBrush DeckTextHigh = FreezeDeckBrush(251, 191, 36);
+        private static readonly SolidColorBrush DeckTextLow = FreezeDeckBrush(56, 189, 248);
+        private static readonly SolidColorBrush DeckActiveHighBg = FreezeDeckBrush(217, 119, 6);
+        private static readonly SolidColorBrush DeckActiveLowBg = FreezeDeckBrush(2, 132, 199);
+        private static readonly SolidColorBrush DeckActiveMidBg = FreezeDeckBrush(5, 150, 105);
+        private static readonly SolidColorBrush DeckIdleBg = FreezeDeckBrush(27, 35, 49);
+        private static readonly SolidColorBrush DeckIdleBorder = FreezeDeckBrush(46, 60, 82);
+        private static readonly SolidColorBrush DeckMouseLBg = FreezeDeckBrush(180, 83, 9);
+        private static readonly SolidColorBrush DeckMouseLBorder = FreezeDeckBrush(251, 191, 36);
+        private static readonly SolidColorBrush DeckMouseMBg = FreezeDeckBrush(109, 40, 217);
+        private static readonly SolidColorBrush DeckMouseMBorder = FreezeDeckBrush(167, 139, 250);
+        private static readonly SolidColorBrush DeckMouseRBg = FreezeDeckBrush(3, 105, 161);
+        private static readonly SolidColorBrush DeckMouseRBorder = FreezeDeckBrush(56, 189, 248);
+
         private string _activeFilter = "ALL";
         private readonly List<NotePitch> _studioChordBuffer = new List<NotePitch>();
         private readonly List<string> _studioChordTokens = new List<string>();
@@ -436,25 +459,26 @@ namespace AutoInstrumentPlayer.UI
             string[] lowNotes = { "1̣", "2̣", "3̣", "4̣", "5̣", "6̣", "7̣", "1" };
 
             string[] labels = normalNotes;
-            Color octaveColor = Color.FromRgb(241, 245, 249);
+            SolidColorBrush octaveBrush = DeckTextMid;
             if (left)
             {
                 labels = highNotes;
-                octaveColor = Color.FromRgb(251, 191, 36);
+                octaveBrush = DeckTextHigh;
             }
             else if (right)
             {
                 labels = lowNotes;
-                octaveColor = Color.FromRgb(56, 189, 248);
+                octaveBrush = DeckTextLow;
             }
 
             string sharpPrefix = middle ? "#" : "";
+            SolidColorBrush activeKeyBg = left ? DeckActiveHighBg : (right ? DeckActiveLowBg : DeckActiveMidBg);
 
             for (int i = 0; i < 8; i++)
             {
                 bool isActive = (activeSlots != null && activeSlots.Contains(i));
                 _deckNoteLabels[i].Text = sharpPrefix + labels[i];
-                _deckNoteLabels[i].Foreground = new SolidColorBrush(isActive ? Colors.White : octaveColor);
+                _deckNoteLabels[i].Foreground = isActive ? DeckWhite : octaveBrush;
 
                 string keyLabel = (_config != null && _config.KeyBindings != null && i < _config.KeyBindings.NoteKeys.Length)
                     ? _config.KeyBindings.NoteKeys[i]
@@ -463,24 +487,24 @@ namespace AutoInstrumentPlayer.UI
 
                 if (isActive)
                 {
-                    _deckKeyBorders[i].Background = new SolidColorBrush(left ? Color.FromRgb(217, 119, 6) : (right ? Color.FromRgb(2, 132, 199) : Color.FromRgb(5, 150, 105)));
-                    _deckKeyBorders[i].BorderBrush = new SolidColorBrush(Colors.White);
+                    _deckKeyBorders[i].Background = activeKeyBg;
+                    _deckKeyBorders[i].BorderBrush = DeckWhite;
                 }
                 else
                 {
-                    _deckKeyBorders[i].Background = new SolidColorBrush(Color.FromRgb(27, 35, 49));
-                    _deckKeyBorders[i].BorderBrush = new SolidColorBrush(Color.FromRgb(46, 60, 82));
+                    _deckKeyBorders[i].Background = DeckIdleBg;
+                    _deckKeyBorders[i].BorderBrush = DeckIdleBorder;
                 }
             }
 
-            CardMouseLeft.Background = new SolidColorBrush(left ? Color.FromRgb(180, 83, 9) : Color.FromRgb(27, 35, 49));
-            CardMouseLeft.BorderBrush = new SolidColorBrush(left ? Color.FromRgb(251, 191, 36) : Color.FromRgb(46, 60, 82));
+            CardMouseLeft.Background = left ? DeckMouseLBg : DeckIdleBg;
+            CardMouseLeft.BorderBrush = left ? DeckMouseLBorder : DeckIdleBorder;
 
-            CardMouseMiddle.Background = new SolidColorBrush(middle ? Color.FromRgb(109, 40, 217) : Color.FromRgb(27, 35, 49));
-            CardMouseMiddle.BorderBrush = new SolidColorBrush(middle ? Color.FromRgb(167, 139, 250) : Color.FromRgb(46, 60, 82));
+            CardMouseMiddle.Background = middle ? DeckMouseMBg : DeckIdleBg;
+            CardMouseMiddle.BorderBrush = middle ? DeckMouseMBorder : DeckIdleBorder;
 
-            CardMouseRight.Background = new SolidColorBrush(right ? Color.FromRgb(3, 105, 161) : Color.FromRgb(27, 35, 49));
-            CardMouseRight.BorderBrush = new SolidColorBrush(right ? Color.FromRgb(56, 189, 248) : Color.FromRgb(46, 60, 82));
+            CardMouseRight.Background = right ? DeckMouseRBg : DeckIdleBg;
+            CardMouseRight.BorderBrush = right ? DeckMouseRBorder : DeckIdleBorder;
         }
 
         private void ApplyConfigToUi()
@@ -510,6 +534,7 @@ namespace AutoInstrumentPlayer.UI
                 ChkAutoPauseFocus.IsChecked = s.AutoPauseOnFocusChange;
                 ChkMinimizeToTray.IsChecked = s.MinimizeToTrayOnClose;
                 ChkAutoCheckUpdate.IsChecked = s.AutoCheckUpdates;
+                ChkLightweightHotkeys.IsChecked = s.LightweightHotkeyMode;
                 SldHudOpacity.Value = Math.Max(0.40, Math.Min(1.0, s.HudOpacity));
                 TxtHudOpacityLabel.Text = string.Format("悬浮条透明度 {0}%", (int)Math.Round(SldHudOpacity.Value * 100));
                 ChkHudClickThrough.IsChecked = s.HudClickThrough;
@@ -526,6 +551,7 @@ namespace AutoInstrumentPlayer.UI
                 CmbPressStyle.SelectedIndex = Math.Max(0, Math.Min(1, s.PressStyle));
                 ChkKeepMouseHeld.IsChecked = s.KeepMouseModifierHeld;
                 ChkMidiKeepChords.IsChecked = s.MidiImportKeepChords;
+                ChkHumanizePlayback.IsChecked = s.HumanizePlayback;
 
                 SelectInstrumentByTag(s.PreviewInstrument);
 
@@ -773,6 +799,25 @@ namespace AutoInstrumentPlayer.UI
 
         private void BtnAudioPreview_Click(object sender, RoutedEventArgs e)
         {
+            // If user selected an excerpt inside the score editor, audition ONLY the selected bars!
+            if (TxtScoreEditor != null && TxtScoreEditor.SelectionLength > 0)
+            {
+                string sel = (TxtScoreEditor.SelectedText ?? "").Trim();
+                int bpm = 80;
+                int.TryParse((TxtBpm.Text ?? "").Trim(), out bpm);
+                if (bpm < 20 || bpm > 360) bpm = 80;
+                ParsedScore excerpt = ScoreParser.Parse(sel, bpm);
+                int noteCnt = 0;
+                for (int i = 0; i < excerpt.Events.Count; i++) { if (!excerpt.Events[i].IsRest) noteCnt++; }
+                if (noteCnt > 0)
+                {
+                    string title = ((_selectedSong != null) ? _selectedSong.Name : "当前曲谱") + " [选段]";
+                    _engine.StartOrTogglePause(title, excerpt, _config.KeyBindings, _config.Settings, PlaybackMode.AudioPreview, 0);
+                    TxtPlaybackBanner.Text = string.Format("♪ 局部试听选中段落（共 {0} 音符，取消选中即试听整首）", noteCnt);
+                    TxtPlaybackBanner.Foreground = DeckTextLow;
+                    return;
+                }
+            }
             StartPlayback(PlaybackMode.AudioPreview, 0);
         }
 
@@ -1099,6 +1144,16 @@ namespace AutoInstrumentPlayer.UI
             InsertTextAtCaret(token + beatSuffix + " ");
         }
 
+        private static void ReplaceTextPreservingUndo(TextBox box, string newText)
+        {
+            if (box == null) return;
+            box.Focus();
+            box.SelectAll();
+            box.SelectedText = newText ?? "";
+            box.SelectionLength = 0;
+            box.CaretIndex = 0;
+        }
+
         private void BtnQuickAutoConvert_Click(object sender, RoutedEventArgs e)
         {
             string raw = TxtScoreEditor.Text ?? "";
@@ -1119,12 +1174,12 @@ namespace AutoInstrumentPlayer.UI
                 return;
             }
 
-            TxtScoreEditor.Text = conv.ConvertedText;
+            ReplaceTextPreservingUndo(TxtScoreEditor, conv.ConvertedText);
             SaveCurrentSongEdits();
             ReparseEditorScore();
             ConfigStore.Save(_config);
 
-            TxtPlaybackBanner.Text = "⚡ 已自动转格式：" + conv.Summary;
+            TxtPlaybackBanner.Text = "⚡ 已自动转格式（支持 Ctrl+Z 撤销）：" + conv.Summary;
             TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
         }
 
@@ -1228,7 +1283,7 @@ namespace AutoInstrumentPlayer.UI
             if (string.IsNullOrWhiteSpace(original)) return;
 
             string transposed = ScoreParser.TransposeScoreText(original, delta);
-            TxtScoreEditor.Text = transposed;
+            ReplaceTextPreservingUndo(TxtScoreEditor, transposed);
             SaveCurrentSongEdits();
             ReparseEditorScore();
             ConfigStore.Save(_config);
@@ -1236,7 +1291,7 @@ namespace AutoInstrumentPlayer.UI
             string label = (delta == -12) ? "整体降 1 个八度" :
                            (delta == 12) ? "整体升 1 个八度" :
                            (delta > 0 ? string.Format("升 {0} 半音", delta) : string.Format("降 {0} 半音", -delta));
-            TxtPlaybackBanner.Text = "✓ 已完成移调：" + label + "（可点「♪ 笛声试听」检查音域）";
+            TxtPlaybackBanner.Text = "✓ 已完成移调：" + label + "（支持 Ctrl+Z 撤销，可点「♪ 笛声试听」检查）";
             TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
         }
 
@@ -1384,6 +1439,7 @@ namespace AutoInstrumentPlayer.UI
             MenuMoveToFolder.Items.Clear();
             bool hasSong = (_selectedSong != null);
             MenuMoveToFolder.IsEnabled = hasSong;
+            if (MenuCopyShareCode != null) MenuCopyShareCode.IsEnabled = hasSong;
             MenuToggleFav.IsEnabled = hasSong;
             MenuDeleteSong.IsEnabled = hasSong;
 
@@ -1547,6 +1603,73 @@ namespace AutoInstrumentPlayer.UI
             }
             ConfigStore.Save(_config);
             RefreshSongList(_selectedSong != null ? _selectedSong.Id : "");
+        }
+
+        private void MenuCopyShareCode_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedSong == null) return;
+            SaveCurrentSongEdits();
+            string code = ConfigStore.EncodeShareCode(_selectedSong);
+            if (string.IsNullOrEmpty(code)) return;
+            try
+            {
+                Clipboard.SetText(code);
+                TxtPlaybackBanner.Text = string.Format("🔗 已复制《{0}》分享口令（{1} 字），直接发 QQ/微信群，别人点「📋 口令导入」秒收！", _selectedSong.Name, code.Length);
+                TxtPlaybackBanner.Foreground = DeckTextLow;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("复制到剪贴板失败：" + ex.Message, "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void MenuImportShareCode_Click(object sender, RoutedEventArgs e)
+        {
+            string clip = "";
+            try { if (Clipboard.ContainsText()) clip = Clipboard.GetText(); } catch { }
+
+            SongEntry decoded;
+            string err;
+            if (!ConfigStore.TryDecodeShareCode(clip, out decoded, out err))
+            {
+                string manual = ShowDarkInputDialog("口令导入曲谱", "请粘贴群友分享的曲谱口令（包含 #YD1:...#）：", clip);
+                if (string.IsNullOrWhiteSpace(manual)) return;
+                if (!ConfigStore.TryDecodeShareCode(manual, out decoded, out err))
+                {
+                    MessageBox.Show("无法识别该曲谱口令：\n" + err, "口令导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
+            for (int i = 0; i < _config.Songs.Count; i++)
+            {
+                if (ConfigStore.IsDuplicateSong(_config.Songs[i], decoded))
+                {
+                    RefreshSongList(_config.Songs[i].Id);
+                    TxtPlaybackBanner.Text = string.Format("✓ 曲库中已有《{0}》，已为你定位到该曲目", _config.Songs[i].Name);
+                    TxtPlaybackBanner.Foreground = DeckTextLow;
+                    return;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(decoded.Folder) && !_config.Folders.Contains(decoded.Folder))
+            {
+                _config.Folders.Add(decoded.Folder);
+            }
+            _config.Songs.Insert(0, decoded);
+            bool savedOk = ConfigStore.Save(_config);
+            RefreshSongList(decoded.Id);
+            if (MainTabControl != null) MainTabControl.SelectedIndex = 0;
+
+            if (savedOk)
+            {
+                TxtPlaybackBanner.Text = string.Format("✓ 口令导入成功：《{0}》（{1} BPM），已永久保存！", decoded.Name, decoded.Bpm);
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            }
+            else
+            {
+                MessageBox.Show("口令已导入但保存到磁盘失败：" + ConfigStore.LastSaveError, "保存警告", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void MenuToggleFav_Click(object sender, RoutedEventArgs e)
@@ -2491,6 +2614,8 @@ namespace AutoInstrumentPlayer.UI
             _config.Settings.LoopPlayback = (ChkLoop.IsChecked == true);
             _config.Settings.KeepMouseModifierHeld = (ChkKeepMouseHeld.IsChecked == true);
             _config.Settings.MidiImportKeepChords = (ChkMidiKeepChords.IsChecked == true);
+            _config.Settings.HumanizePlayback = (ChkHumanizePlayback.IsChecked == true);
+            _config.Settings.LightweightHotkeyMode = (ChkLightweightHotkeys.IsChecked == true);
             _config.Settings.MouseMode = Math.Max(0, CmbMouseMode.SelectedIndex);
             _config.Settings.HighOneMode = Math.Max(0, CmbHighOneMode.SelectedIndex);
             _config.Settings.PressStyle = Math.Max(0, CmbPressStyle.SelectedIndex);
@@ -2710,6 +2835,8 @@ namespace AutoInstrumentPlayer.UI
 
         private void ApplyHotkeysToManager()
         {
+            if (_hotkeys == null || _config == null) return;
+            _hotkeys.SetLightweightMode(_config.Settings.LightweightHotkeyMode);
             _hotkeys.UpdateHotkeys(
                 _config.KeyBindings.PlayPauseHotkey,
                 _config.KeyBindings.StopHotkey,

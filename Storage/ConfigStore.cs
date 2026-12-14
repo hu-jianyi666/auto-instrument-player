@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -653,6 +654,103 @@ namespace AutoInstrumentPlayer.Storage
             if (single.Bpm < 20 || single.Bpm > 360) single.Bpm = 80;
             results.Add(single);
             return results;
+        }
+
+        /// <summary>
+        /// Encodes a SongEntry into a compact, chat-friendly share code:
+        /// 【韵律笛手曲谱】《兰亭序》#YD1:<gzip-base64>#
+        /// </summary>
+        public static string EncodeShareCode(SongEntry song)
+        {
+            if (song == null) return "";
+            Dictionary<string, object> payload = new Dictionary<string, object>();
+            payload["n"] = song.Name ?? "未命名曲谱";
+            payload["b"] = song.Bpm;
+            payload["s"] = song.ScoreText ?? "";
+            if (!string.IsNullOrEmpty(song.Folder)) payload["f"] = song.Folder;
+
+            string json = Serializer.Serialize(payload);
+            byte[] raw = Encoding.UTF8.GetBytes(json);
+            byte[] compressed;
+            using (MemoryStream ms = new MemoryStream())
+            {
+                using (GZipStream gz = new GZipStream(ms, CompressionMode.Compress, true))
+                {
+                    gz.Write(raw, 0, raw.Length);
+                }
+                compressed = ms.ToArray();
+            }
+            string b64 = Convert.ToBase64String(compressed);
+            return string.Format("【韵律笛手曲谱】《{0}》#YD1:{1}#", song.Name ?? "未命名曲谱", b64);
+        }
+
+        /// <summary>
+        /// Decodes a #YD1:...# share code (even when pasted inside surrounding chat text).
+        /// </summary>
+        public static bool TryDecodeShareCode(string text, out SongEntry song, out string error)
+        {
+            song = null;
+            error = "";
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                error = "剪贴板为空。";
+                return false;
+            }
+
+            int start = text.IndexOf("#YD1:", StringComparison.OrdinalIgnoreCase);
+            if (start < 0)
+            {
+                error = "未检测到「#YD1:...#」韵律笛手曲谱口令。";
+                return false;
+            }
+            int payloadStart = start + 5;
+            int end = text.IndexOf('#', payloadStart);
+            string b64 = (end > payloadStart)
+                ? text.Substring(payloadStart, end - payloadStart)
+                : text.Substring(payloadStart);
+            b64 = b64.Replace(" ", "").Replace("\r", "").Replace("\n", "").Replace("\t", "");
+
+            try
+            {
+                byte[] compressed = Convert.FromBase64String(b64);
+                string json;
+                using (MemoryStream inMs = new MemoryStream(compressed))
+                using (GZipStream gz = new GZipStream(inMs, CompressionMode.Decompress))
+                using (StreamReader sr = new StreamReader(gz, Encoding.UTF8))
+                {
+                    json = sr.ReadToEnd();
+                }
+
+                Dictionary<string, object> dict = Serializer.Deserialize<Dictionary<string, object>>(json);
+                if (dict == null || !dict.ContainsKey("s"))
+                {
+                    error = "口令内容不完整或已损坏。";
+                    return false;
+                }
+
+                SongEntry s = new SongEntry();
+                s.Name = dict.ContainsKey("n") && dict["n"] != null ? dict["n"].ToString().Trim() : "口令导入曲谱";
+                s.ScoreText = dict["s"] != null ? dict["s"].ToString() : "";
+                s.Category = "口令导入";
+                if (dict.ContainsKey("f") && dict["f"] != null) s.Folder = dict["f"].ToString().Trim();
+                int bpm = 88;
+                if (dict.ContainsKey("b") && dict["b"] != null) int.TryParse(dict["b"].ToString(), out bpm);
+                s.Bpm = (bpm >= 20 && bpm <= 360) ? bpm : 88;
+                s.Notes = "通过韵律笛手曲谱口令一键导入";
+
+                if (string.IsNullOrWhiteSpace(s.ScoreText))
+                {
+                    error = "口令内曲谱内容为空。";
+                    return false;
+                }
+                song = s;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "口令解码失败（请确认复制完整，包含 #YD1: 和结尾 #）：" + ex.Message;
+                return false;
+            }
         }
     }
 }

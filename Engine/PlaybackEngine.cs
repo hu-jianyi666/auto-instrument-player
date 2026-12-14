@@ -344,6 +344,14 @@ namespace AutoInstrumentPlayer.Engine
                             holdMs = Math.Min(eventDurationMs * ratio, Math.Max(22.0, eventDurationMs - minGap));
                         }
 
+                        // Optional organic breath humanization (deterministic subtle phrasing without tempo drift)
+                        if (_settings.HumanizePlayback && eventDurationMs >= 160.0)
+                        {
+                            double jitter = (((idx * 37 + 13) % 9) - 4) * 1.1; // -4.4ms .. +4.4ms
+                            if (evt.Beats >= 1.5) jitter -= 14.0; // Natural breath release before next phrase
+                            holdMs = Math.Max(24.0, Math.Min(eventDurationMs - Math.Max(12, minGap), holdMs + jitter));
+                        }
+
                         if (!liveMode)
                         {
                             // Audio preview mode: true polyphonic simultaneous chord playback across all octaves!
@@ -423,18 +431,15 @@ namespace AutoInstrumentPlayer.Engine
                                     return;
                                 }
 
-                                // Press all unique keys in this modifier group simultaneously
+                                // Press all unique keys in this modifier group in ONE atomic SendInput syscall!
                                 List<int> activeSlots = new List<int>();
                                 List<ushort> pressedVks = new List<ushort>();
                                 for (int p = 0; p < grp.Count; p++)
                                 {
                                     if (!activeSlots.Contains(grp[p].KeySlotIndex)) activeSlots.Add(grp[p].KeySlotIndex);
-                                    if (!pressedVks.Contains(grp[p].VirtualKey))
-                                    {
-                                        pressedVks.Add(grp[p].VirtualKey);
-                                        _input.KeyDown(grp[p].VirtualKey);
-                                    }
+                                    if (!pressedVks.Contains(grp[p].VirtualKey)) pressedVks.Add(grp[p].VirtualKey);
                                 }
+                                _input.KeysDown(pressedVks);
 
                                 EmitSnapshot(
                                     idx,
@@ -452,10 +457,7 @@ namespace AutoInstrumentPlayer.Engine
                                     double sliceMs = Math.Min(rollBaseMs, Math.Max(16.0, remainForChord / (groupsRemaining + 0.6)));
                                     PreciseWait(eventSw, nowMs + sliceMs);
 
-                                    for (int p = 0; p < pressedVks.Count; p++)
-                                    {
-                                        _input.KeyUp(pressedVks[p]);
-                                    }
+                                    _input.KeysUp(pressedVks);
 
                                     // Brief modifier settle before switching mouse button for next octave group
                                     int midTail = Math.Min(8, Math.Max(0, _settings.ModifierTailMs));
@@ -467,10 +469,7 @@ namespace AutoInstrumentPlayer.Engine
                                     double finalTarget = Math.Max(nowMs + Math.Min(24.0, Math.Max(14.0, eventDurationMs - nowMs - 4.0)), targetHoldEndMs);
                                     PreciseWait(eventSw, Math.Min(eventDurationMs - 4.0, finalTarget));
 
-                                    for (int p = 0; p < pressedVks.Count; p++)
-                                    {
-                                        _input.KeyUp(pressedVks[p]);
-                                    }
+                                    _input.KeysUp(pressedVks);
                                 }
                             }
                         }

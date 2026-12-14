@@ -211,6 +211,8 @@ namespace AutoInstrumentPlayer.Models
         public int MinReleaseGapMs { get; set; }
         public bool KeepMouseModifierHeld { get; set; }
         public bool MidiImportKeepChords { get; set; }
+        public bool HumanizePlayback { get; set; }
+        public bool LightweightHotkeyMode { get; set; }
         public bool LoopPlayback { get; set; }
         public int MouseMode { get; set; }        // MouseModifierMode
         public int PressStyle { get; set; }       // NotePressStyle
@@ -239,6 +241,8 @@ namespace AutoInstrumentPlayer.Models
             MinReleaseGapMs = 24;
             KeepMouseModifierHeld = true;
             MidiImportKeepChords = true;
+            HumanizePlayback = false;
+            LightweightHotkeyMode = false;
             LoopPlayback = false;
             MouseMode = (int)MouseModifierMode.Hold;
             PressStyle = (int)NotePressStyle.Sustain;

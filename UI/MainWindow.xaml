@@ -120,6 +120,8 @@
                     <ContextMenu x:Name="LibraryContextMenu">
                         <MenuItem Header="📁 新建文件夹..." Click="MenuNewFolder_Click"/>
                         <MenuItem x:Name="MenuMoveToFolder" Header="📂 移动到文件夹"/>
+                        <MenuItem x:Name="MenuCopyShareCode" Header="🔗 复制曲谱分享口令" Click="MenuCopyShareCode_Click"/>
+                        <MenuItem Header="📋 从剪贴板口令导入" Click="MenuImportShareCode_Click"/>
                         <MenuItem x:Name="MenuToggleFav" Header="⭐ 收藏 / 取消收藏" Click="MenuToggleFav_Click"/>
                         <MenuItem x:Name="MenuRenameFolder" Header="✏ 重命名当前文件夹..." Click="MenuRenameFolder_Click"/>
                         <MenuItem x:Name="MenuDeleteFolder" Header="🗑 删除当前文件夹（保留曲谱）" Click="MenuDeleteFolder_Click"/>
@@ -320,8 +322,10 @@
 
                                         <TextBlock x:Name="TxtPlaybackBanner" Grid.Column="4" Text="待命 · 游戏内按 F9 开始/暂停" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                         <StackPanel Grid.Column="5" Orientation="Horizontal">
-                                            <Button Content="📂 曲谱目录" Style="{StaticResource ModernButtonStyle}" Padding="9,6" Margin="0,0,6,0" Click="BtnOpenDataDir_Click" ToolTip="打开曲谱永久存储目录 (%AppData%\AutoInstrumentPlayer)，重启电脑或移动程序都不会丢失"/>
-                                            <Button x:Name="BtnSaveSong" Content="保存曲谱" Style="{StaticResource ModernButtonStyle}" Padding="11,6" Click="BtnSaveSong_Click"/>
+                                            <Button Content="🔗 复制口令" Style="{StaticResource ModernButtonStyle}" Padding="8,6" Margin="0,0,5,0" Click="MenuCopyShareCode_Click" ToolTip="一键生成短口令复制到剪贴板，发给群友即可秒导，免传文件"/>
+                                            <Button Content="📋 口令导入" Style="{StaticResource ModernButtonStyle}" Padding="8,6" Margin="0,0,5,0" Click="MenuImportShareCode_Click" ToolTip="从剪贴板一键解析并导入群友分享的 #YD1:...# 曲谱口令"/>
+                                            <Button Content="📂 曲谱目录" Style="{StaticResource ModernButtonStyle}" Padding="8,6" Margin="0,0,5,0" Click="BtnOpenDataDir_Click" ToolTip="打开曲谱永久存储目录 (%AppData%\AutoInstrumentPlayer)"/>
+                                            <Button x:Name="BtnSaveSong" Content="保存曲谱" Style="{StaticResource ModernButtonStyle}" Padding="10,6" Click="BtnSaveSong_Click"/>
                                         </StackPanel>
                                     </Grid>
                                 </Grid>
@@ -472,9 +476,10 @@
                                         </WrapPanel>
                                         <CheckBox x:Name="ChkEscStop" Content="游戏内按下 ESC 退出乐器时，立即停止演奏并松开全部按键/鼠标（强烈推荐开启）" Margin="0,4,0,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
                                         <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                            <CheckBox x:Name="ChkAutoPauseFocus" Content="切出游戏窗口自动暂停（防止 Alt+Tab 回微信/浏览器时把按键刷进聊天框）" Margin="0,0,18,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
-                                            <CheckBox x:Name="ChkMinimizeToTray" Content="关闭时最小化到系统托盘后台常驻" Margin="0,0,18,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
-                                            <CheckBox x:Name="ChkAutoCheckUpdate" Content="启动时静默检查 GitHub 新版本" Margin="0,0,0,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            <CheckBox x:Name="ChkAutoPauseFocus" Content="切出游戏窗口自动暂停（防误打字）" Margin="0,0,16,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            <CheckBox x:Name="ChkMinimizeToTray" Content="关闭时最小化到系统托盘" Margin="0,0,16,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            <CheckBox x:Name="ChkAutoCheckUpdate" Content="启动时静默检查新版本" Margin="0,0,16,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            <CheckBox x:Name="ChkLightweightHotkeys" Content="纯系统热键兼容模式（关闭底层钩子与轮询，降低后台占用与游戏冲突）" Margin="0,0,0,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
                                         </WrapPanel>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock x:Name="TxtHudOpacityLabel" Text="悬浮条透明度 94%" Foreground="#38BDF8" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -533,6 +538,7 @@
 
                                                 <CheckBox x:Name="ChkKeepMouseHeld" Content="连续同音区保持鼠标按住不松手（防抖更丝滑）" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
                                                 <CheckBox x:Name="ChkMidiKeepChords" Content="MIDI 导入自动保留和音（同拍最多 3 音生成 (1 3 5) 和音谱）" Margin="0,6,0,0" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                                <CheckBox x:Name="ChkHumanizePlayback" Content="拟真吹奏呼吸感（长音尾轻微换气停顿与自然呼吸微差，告别机械感）" Margin="0,6,0,0" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
                                             </StackPanel>
 
                                             <StackPanel Grid.Column="2">

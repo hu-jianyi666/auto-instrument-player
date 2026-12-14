@@ -123,6 +123,24 @@ namespace AutoInstrumentPlayer.Engine
             return active.Count > 0 ? string.Join("+", active.ToArray()) : "未启动";
         }
 
+        public void SetLightweightMode(bool lightweight)
+        {
+            if (lightweight)
+            {
+                // Disable WH_KEYBOARD_LL hook and 20ms polling; rely purely on Windows official RegisterHotKey
+                _pollRunning = false;
+                if (_hookId != IntPtr.Zero)
+                {
+                    try { UnhookWindowsHookEx(_hookId); } catch { }
+                    _hookId = IntPtr.Zero;
+                }
+            }
+            else
+            {
+                Install();
+            }
+        }
+
         public void Install()
         {
             // Layer 2: WH_KEYBOARD_LL with GetModuleHandle(null)

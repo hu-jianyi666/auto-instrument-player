@@ -162,6 +162,44 @@ namespace AutoInstrumentPlayer.Engine
             }
         }
 
+        /// <summary>
+        /// Presses multiple keys in ONE single atomic Win32 SendInput syscall (0ms skew for true simultaneous chords).
+        /// </summary>
+        public void KeysDown(IList<ushort> vks)
+        {
+            if (vks == null || vks.Count == 0) return;
+            if (vks.Count == 1) { KeyDown(vks[0]); return; }
+            lock (_stateLock)
+            {
+                INPUT[] batch = new INPUT[vks.Count];
+                for (int i = 0; i < vks.Count; i++)
+                {
+                    batch[i] = BuildKeyInput(vks[i], false);
+                    _heldKeys.Add(vks[i]);
+                }
+                SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(INPUT)));
+            }
+        }
+
+        /// <summary>
+        /// Releases multiple keys in ONE single atomic Win32 SendInput syscall.
+        /// </summary>
+        public void KeysUp(IList<ushort> vks)
+        {
+            if (vks == null || vks.Count == 0) return;
+            if (vks.Count == 1) { KeyUp(vks[0]); return; }
+            lock (_stateLock)
+            {
+                INPUT[] batch = new INPUT[vks.Count];
+                for (int i = 0; i < vks.Count; i++)
+                {
+                    batch[i] = BuildKeyInput(vks[i], true);
+                    _heldKeys.Remove(vks[i]);
+                }
+                SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(INPUT)));
+            }
+        }
+
         public void SetMouseButton(bool left, bool middle, bool right, bool toggleMode)
         {
             lock (_stateLock)
@@ -253,28 +291,33 @@ namespace AutoInstrumentPlayer.Engine
             }
         }
 
-        private void SendKeyInternal(ushort vk, bool keyUp)
+        private INPUT BuildKeyInput(ushort vk, bool keyUp)
         {
             uint scan = MapVirtualKey(vk, MAPVK_VK_TO_VSC);
             uint flags = KEYEVENTF_SCANCODE;
             if (IsExtendedKey(vk)) flags |= KEYEVENTF_EXTENDEDKEY;
             if (keyUp) flags |= KEYEVENTF_KEYUP;
 
-            INPUT[] inputs = new INPUT[1];
-            inputs[0].type = INPUT_KEYBOARD;
-            inputs[0].U.ki.wVk = 0;
-            inputs[0].U.ki.wScan = (ushort)(scan & 0xFF);
-            inputs[0].U.ki.dwFlags = flags;
-            inputs[0].U.ki.time = 0;
-            inputs[0].U.ki.dwExtraInfo = SYNTHETIC_TAG;
+            INPUT inp = new INPUT();
+            inp.type = INPUT_KEYBOARD;
+            inp.U.ki.wVk = 0;
+            inp.U.ki.wScan = (ushort)(scan & 0xFF);
+            inp.U.ki.dwFlags = flags;
+            inp.U.ki.time = 0;
+            inp.U.ki.dwExtraInfo = SYNTHETIC_TAG;
 
-            // Fallback if scan code couldn't be mapped
             if (scan == 0)
             {
-                inputs[0].U.ki.wVk = vk;
-                inputs[0].U.ki.dwFlags = keyUp ? KEYEVENTF_KEYUP : 0;
+                inp.U.ki.wVk = vk;
+                inp.U.ki.dwFlags = keyUp ? KEYEVENTF_KEYUP : 0;
             }
+            return inp;
+        }
 
+        private void SendKeyInternal(ushort vk, bool keyUp)
+        {
+            INPUT[] inputs = new INPUT[1];
+            inputs[0] = BuildKeyInput(vk, keyUp);
             SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 

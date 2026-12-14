@@ -33,10 +33,39 @@ namespace AutoInstrumentPlayer.UI
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
+        private static SolidColorBrush FreezeBrush(byte r, byte g, byte b)
+        {
+            SolidColorBrush br = new SolidColorBrush(Color.FromRgb(r, g, b));
+            br.Freeze();
+            return br;
+        }
+
+        private static readonly SolidColorBrush BrWhite = FreezeBrush(255, 255, 255);
+        private static readonly SolidColorBrush BrTextBright = FreezeBrush(226, 232, 240);
+        private static readonly SolidColorBrush BrTextMuted = FreezeBrush(148, 163, 184);
+        private static readonly SolidColorBrush BrTextDim = FreezeBrush(100, 116, 139);
+        private static readonly SolidColorBrush BrCyan = FreezeBrush(56, 189, 248);
+        private static readonly SolidColorBrush BrCyanBg = FreezeBrush(2, 132, 199);
+        private static readonly SolidColorBrush BrCyanBorder = FreezeBrush(125, 211, 252);
+        private static readonly SolidColorBrush BrAmber = FreezeBrush(251, 191, 36);
+        private static readonly SolidColorBrush BrAmberBg = FreezeBrush(180, 83, 9);
+        private static readonly SolidColorBrush BrAmberBorder = FreezeBrush(245, 158, 11);
+        private static readonly SolidColorBrush BrAmberPlayBg = FreezeBrush(146, 64, 14);
+        private static readonly SolidColorBrush BrEmerald = FreezeBrush(52, 211, 153);
+        private static readonly SolidColorBrush BrEmeraldDot = FreezeBrush(16, 185, 129);
+        private static readonly SolidColorBrush BrEmeraldBg = FreezeBrush(6, 95, 70);
+        private static readonly SolidColorBrush BrBtnIdleBg = FreezeBrush(22, 31, 46);
+        private static readonly SolidColorBrush BrBtnIdleBorder = FreezeBrush(42, 58, 82);
+        private static readonly SolidColorBrush BrBadgeIdle = FreezeBrush(30, 41, 59);
+        private static readonly SolidColorBrush BrLmbOn = FreezeBrush(217, 119, 6);
+        private static readonly SolidColorBrush BrMmbOn = FreezeBrush(124, 58, 237);
+
         private bool _isSyncing = false;
         private bool _obsDwmHide = false;
         private bool _clickThrough = false;
         private bool _altPeeking = false;
+        private bool _translucentMode = false;
+        private double _baseOpacity = 0.94;
         private DispatcherTimer _altPeekTimer;
         private string _playHotkey = "F9";
         private string _stopHotkey = "F10";
@@ -124,7 +153,8 @@ namespace AutoInstrumentPlayer.UI
 
         public void SetHudOpacity(double opacity)
         {
-            Opacity = Math.Max(0.35, Math.Min(1.0, opacity));
+            _baseOpacity = Math.Max(0.35, Math.Min(1.0, opacity));
+            Opacity = _translucentMode ? Math.Min(0.48, _baseOpacity) : _baseOpacity;
         }
 
         public void SetClickThrough(bool enabled)
@@ -145,21 +175,27 @@ namespace AutoInstrumentPlayer.UI
         {
             if (_clickThrough && _altPeeking)
             {
-                BtnHudClickThrough.Background = new SolidColorBrush(Color.FromRgb(2, 132, 199));
-                BtnHudClickThrough.BorderBrush = new SolidColorBrush(Color.FromRgb(125, 211, 252));
-                BtnHudClickThrough.Foreground = new SolidColorBrush(Colors.White);
+                BtnHudClickThrough.Background = BrCyanBg;
+                BtnHudClickThrough.BorderBrush = BrCyanBorder;
+                BtnHudClickThrough.Foreground = BrWhite;
             }
             else if (_clickThrough)
             {
-                BtnHudClickThrough.Background = new SolidColorBrush(Color.FromRgb(180, 83, 9));
-                BtnHudClickThrough.BorderBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-                BtnHudClickThrough.Foreground = new SolidColorBrush(Colors.White);
+                BtnHudClickThrough.Background = BrAmberBg;
+                BtnHudClickThrough.BorderBrush = BrAmberBorder;
+                BtnHudClickThrough.Foreground = BrWhite;
+            }
+            else if (_translucentMode)
+            {
+                BtnHudClickThrough.Background = BrCyanBg;
+                BtnHudClickThrough.BorderBrush = BrCyanBorder;
+                BtnHudClickThrough.Foreground = BrWhite;
             }
             else
             {
-                BtnHudClickThrough.Background = new SolidColorBrush(Color.FromRgb(22, 31, 46));
-                BtnHudClickThrough.BorderBrush = new SolidColorBrush(Color.FromRgb(42, 58, 82));
-                BtnHudClickThrough.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+                BtnHudClickThrough.Background = BrBtnIdleBg;
+                BtnHudClickThrough.BorderBrush = BrBtnIdleBorder;
+                BtnHudClickThrough.Foreground = BrTextMuted;
             }
         }
 
@@ -188,9 +224,19 @@ namespace AutoInstrumentPlayer.UI
 
         private void BtnHudClickThrough_Click(object sender, RoutedEventArgs e)
         {
-            bool next = !_clickThrough;
-            SetClickThrough(next);
-            if (ClickThroughToggled != null) ClickThroughToggled(next);
+            // If currently locked via Settings click-through (and user held Alt to click this), unlock it first!
+            if (_clickThrough)
+            {
+                SetClickThrough(false);
+                if (ClickThroughToggled != null) ClickThroughToggled(false);
+                return;
+            }
+
+            // Clicking [透] toggles sleek visual translucency (48% <-> base opacity) WITHOUT locking mouse input!
+            _translucentMode = !_translucentMode;
+            Opacity = _translucentMode ? Math.Min(0.48, _baseOpacity) : _baseOpacity;
+            UpdateClickThroughButtonVisual();
+            RefreshFooterHint();
         }
 
         private void HudProgressHitArea_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -315,21 +361,21 @@ namespace AutoInstrumentPlayer.UI
             if (_clickThrough && _altPeeking)
             {
                 TxtHotkeyHint.Text = "🔓 Alt 按住中 · 可直接点[透]解锁 / 拖动 / 关闭";
-                TxtHotkeyHint.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                TxtHotkeyHint.Foreground = BrCyan;
                 return;
             }
             if (_clickThrough)
             {
                 TxtHotkeyHint.Text = "🔒 已穿透 · 按住 Alt 可点[透]解锁 / 拖动 / 关闭";
-                TxtHotkeyHint.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+                TxtHotkeyHint.Foreground = BrAmber;
                 return;
             }
 
-            string extra = _obsDwmHide ? " · OBS隐身" : " · 拖拽";
+            string extra = _translucentMode ? " · 半透明" : (_obsDwmHide ? " · OBS隐身" : " · 拖拽");
             TxtHotkeyHint.Text = string.Format(
                 "{0}播/停 · {1}停 · {2}/{3}切 · {4}隐{5}",
                 _playHotkey, _stopHotkey, _prevHotkey, _nextHotkey, _toggleHudHotkey, extra);
-            TxtHotkeyHint.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+            TxtHotkeyHint.Foreground = BrTextDim;
         }
 
         public void UpdateSnapshot(PlaybackStatusSnapshot snap)
@@ -340,48 +386,48 @@ namespace AutoInstrumentPlayer.UI
             if (!string.IsNullOrEmpty(snap.CurrentLyric))
             {
                 TxtUpcoming.Text = "♪ " + snap.CurrentLyric;
-                TxtUpcoming.Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240));
+                TxtUpcoming.Foreground = BrTextBright;
             }
             else
             {
                 TxtUpcoming.Text = string.IsNullOrEmpty(snap.UpcomingNotesDisplay) ? "" : "下接: " + snap.UpcomingNotesDisplay;
-                TxtUpcoming.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+                TxtUpcoming.Foreground = BrTextMuted;
             }
             HudProgress.Value = snap.ProgressRatio;
 
             if (snap.State == PlaybackState.Playing)
             {
-                StatusDot.Fill = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                StatusDot.Fill = BrEmeraldDot;
                 TxtModeBadge.Text = snap.Mode == PlaybackMode.LiveGameInput
                     ? string.Format("{0} BPM", snap.EffectiveBpm)
                     : string.Format("试听 {0}", snap.EffectiveBpm);
-                TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                TxtModeBadge.Foreground = BrEmerald;
                 BtnHudPlayPause.Content = "⏸";
-                BtnHudPlayPause.Background = new SolidColorBrush(Color.FromRgb(146, 64, 14));
-                BtnHudPlayPause.BorderBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+                BtnHudPlayPause.Background = BrAmberPlayBg;
+                BtnHudPlayPause.BorderBrush = BrAmberBorder;
             }
             else if (snap.State == PlaybackState.Paused)
             {
-                StatusDot.Fill = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+                StatusDot.Fill = BrAmberBorder;
                 TxtModeBadge.Text = "暂停";
-                TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+                TxtModeBadge.Foreground = BrAmber;
                 BtnHudPlayPause.Content = "▶";
-                BtnHudPlayPause.Background = new SolidColorBrush(Color.FromRgb(6, 95, 70));
-                BtnHudPlayPause.BorderBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                BtnHudPlayPause.Background = BrEmeraldBg;
+                BtnHudPlayPause.BorderBrush = BrEmeraldDot;
             }
             else
             {
-                StatusDot.Fill = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                StatusDot.Fill = BrTextDim;
                 TxtModeBadge.Text = "待命";
-                TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                TxtModeBadge.Foreground = BrCyan;
                 BtnHudPlayPause.Content = "▶";
-                BtnHudPlayPause.Background = new SolidColorBrush(Color.FromRgb(6, 95, 70));
-                BtnHudPlayPause.BorderBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+                BtnHudPlayPause.Background = BrEmeraldBg;
+                BtnHudPlayPause.BorderBrush = BrEmeraldDot;
             }
 
-            HudLmbBadge.Background = new SolidColorBrush(snap.LeftMouseDown ? Color.FromRgb(217, 119, 6) : Color.FromRgb(30, 41, 59));
-            HudMmbBadge.Background = new SolidColorBrush(snap.MiddleMouseDown ? Color.FromRgb(124, 58, 237) : Color.FromRgb(30, 41, 59));
-            HudRmbBadge.Background = new SolidColorBrush(snap.RightMouseDown ? Color.FromRgb(2, 132, 199) : Color.FromRgb(30, 41, 59));
+            HudLmbBadge.Background = snap.LeftMouseDown ? BrLmbOn : BrBadgeIdle;
+            HudMmbBadge.Background = snap.MiddleMouseDown ? BrMmbOn : BrBadgeIdle;
+            HudRmbBadge.Background = snap.RightMouseDown ? BrCyanBg : BrBadgeIdle;
         }
     }
 }
