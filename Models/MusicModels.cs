@@ -199,9 +199,11 @@ namespace AutoInstrumentPlayer.Models
         public int ModifierLeadMs { get; set; }
         public int ModifierTailMs { get; set; }
         public int TapHoldMs { get; set; }
+        public int ChordRollMs { get; set; }
         public double SustainRatio { get; set; }
         public int MinReleaseGapMs { get; set; }
         public bool KeepMouseModifierHeld { get; set; }
+        public bool MidiImportKeepChords { get; set; }
         public bool LoopPlayback { get; set; }
         public int MouseMode { get; set; }        // MouseModifierMode
         public int PressStyle { get; set; }       // NotePressStyle
@@ -225,9 +227,11 @@ namespace AutoInstrumentPlayer.Models
             ModifierLeadMs = 18;
             ModifierTailMs = 15;
             TapHoldMs = 45;
+            ChordRollMs = 28;
             SustainRatio = 0.82;
             MinReleaseGapMs = 24;
             KeepMouseModifierHeld = true;
+            MidiImportKeepChords = true;
             LoopPlayback = false;
             MouseMode = (int)MouseModifierMode.Hold;
             PressStyle = (int)NotePressStyle.Sustain;

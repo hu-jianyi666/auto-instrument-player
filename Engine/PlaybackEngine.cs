@@ -54,6 +54,34 @@ namespace AutoInstrumentPlayer.Engine
             });
         }
 
+        public void PlayChordPreviewNotes(List<NotePitch> pitches, int gmProgram)
+        {
+            if (pitches == null || pitches.Count == 0) return;
+            List<int> midis = new List<int>();
+            for (int i = 0; i < pitches.Count; i++)
+            {
+                if (pitches[i] != null && !pitches[i].IsRest)
+                {
+                    int m = pitches[i].ToMidiNote();
+                    if (!midis.Contains(m)) midis.Add(m);
+                }
+            }
+            if (midis.Count == 0) return;
+
+            for (int i = 0; i < midis.Count; i++)
+            {
+                _audio.NoteOn(midis[i], 104, gmProgram);
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Thread.Sleep(520);
+                for (int i = 0; i < midis.Count; i++)
+                {
+                    _audio.NoteOff(midis[i]);
+                }
+            });
+        }
+
         public void StartOrTogglePause(
             string songName,
             ParsedScore score,
@@ -288,79 +316,18 @@ namespace AutoInstrumentPlayer.Engine
                             continue;
                         }
 
-                        // Resolve plans for all notes in this event (single note or chord)
-                        List<KeyActionPlan> plans = new List<KeyActionPlan>();
-                        for (int n = 0; n < evt.Notes.Count; n++)
-                        {
-                            KeyActionPlan plan = ScoreParser.ResolveKeyAction(
-                                evt.Notes[n],
-                                _keyConfig,
-                                (HighOneStrategy)_settings.HighOneMode,
-                                virtualLeftHeld);
-                            if (plan != null) plans.Add(plan);
-                        }
+                        // Resolve plans for all notes in this event (chord-aware +1 optimization)
+                        List<KeyActionPlan> plans = ScoreParser.ResolveEventPlans(
+                            evt,
+                            _keyConfig,
+                            (HighOneStrategy)_settings.HighOneMode,
+                            virtualLeftHeld);
 
                         if (plans.Count == 0)
                         {
                             PreciseWait(eventSw, eventDurationMs);
                             continue;
                         }
-
-                        // Determine combined mouse modifiers needed for primary note
-                        bool needLeft = plans[0].NeedLeftMouse;
-                        bool needMiddle = plans[0].NeedMiddleMouse;
-                        bool needRight = plans[0].NeedRightMouse;
-
-                        bool modifierChanged = (needLeft != virtualLeftHeld) ||
-                                               (needMiddle != virtualMiddleHeld) ||
-                                               (needRight != virtualRightHeld);
-
-                        if (modifierChanged)
-                        {
-                            if (liveMode)
-                            {
-                                _input.SetMouseButton(needLeft, needMiddle, needRight, toggleMode);
-                            }
-                            virtualLeftHeld = needLeft;
-                            virtualMiddleHeld = needMiddle;
-                            virtualRightHeld = needRight;
-
-                            // Wait modifier lead time so the game UI registers octave/semitone switch before key down
-                            int leadMs = Math.Max(0, _settings.ModifierLeadMs);
-                            if (liveMode && leadMs > 0)
-                            {
-                                PreciseSleep(leadMs);
-                            }
-                        }
-
-                        if (_stopRequested || _pauseRequested)
-                        {
-                            _resumeEventIndex = idx;
-                            FinalizePauseOrStop(toggleMode);
-                            return;
-                        }
-
-                        // Press note keys (or MIDI audio preview)
-                        List<int> activeSlots = new List<int>();
-                        for (int p = 0; p < plans.Count; p++)
-                        {
-                            activeSlots.Add(plans[p].KeySlotIndex);
-                            if (liveMode)
-                            {
-                                _input.KeyDown(plans[p].VirtualKey);
-                            }
-                            else
-                            {
-                                _audio.NoteOn(plans[p].Pitch.ToMidiNote(), 106, _settings.PreviewInstrument);
-                            }
-                        }
-
-                        EmitSnapshot(
-                            idx,
-                            evt.GetDisplayLabel(),
-                            BuildUpcomingText(_currentScore, idx + 1),
-                            virtualLeftHeld, virtualMiddleHeld, virtualRightHeld,
-                            activeSlots, 0);
 
                         // Compute hold time (Sustain vs Tap)
                         double holdMs;
@@ -377,19 +344,134 @@ namespace AutoInstrumentPlayer.Engine
                             holdMs = Math.Min(eventDurationMs * ratio, Math.Max(22.0, eventDurationMs - minGap));
                         }
 
-                        double elapsedSoFar = eventSw.Elapsed.TotalMilliseconds;
-                        PreciseWait(eventSw, Math.Min(eventDurationMs - 4.0, elapsedSoFar + holdMs));
-
-                        // Release note keys
-                        for (int p = 0; p < plans.Count; p++)
+                        if (!liveMode)
                         {
-                            if (liveMode)
+                            // Audio preview mode: true polyphonic simultaneous chord playback across all octaves!
+                            List<int> activeSlots = new List<int>();
+                            bool prevLeft = false, prevMid = false, prevRight = false;
+                            for (int p = 0; p < plans.Count; p++)
                             {
-                                _input.KeyUp(plans[p].VirtualKey);
+                                if (!activeSlots.Contains(plans[p].KeySlotIndex)) activeSlots.Add(plans[p].KeySlotIndex);
+                                if (plans[p].NeedLeftMouse) prevLeft = true;
+                                if (plans[p].NeedMiddleMouse) prevMid = true;
+                                if (plans[p].NeedRightMouse) prevRight = true;
+                                _audio.NoteOn(plans[p].Pitch.ToMidiNote(), 106, _settings.PreviewInstrument);
                             }
-                            else
+
+                            EmitSnapshot(
+                                idx,
+                                evt.GetDisplayLabel(),
+                                BuildUpcomingText(_currentScore, idx + 1),
+                                prevLeft, prevMid, prevRight,
+                                activeSlots, 0);
+
+                            double elapsedPreview = eventSw.Elapsed.TotalMilliseconds;
+                            PreciseWait(eventSw, Math.Min(eventDurationMs - 4.0, elapsedPreview + holdMs));
+
+                            for (int p = 0; p < plans.Count; p++)
                             {
                                 _audio.NoteOff(plans[p].Pitch.ToMidiNote());
+                            }
+                        }
+                        else
+                        {
+                            // Live game mode: group notes by mouse modifier (LMB/MMB/RMB).
+                            // - Single group (e.g. (1 3 5), (+1 +3 +5), (1 5 +1)): 100% simultaneous multi-key press!
+                            // - Multiple groups (e.g. (-5 1 3), (1 #4 5)): smart low-to-high fast-roll chord so every octave & accidental is exact!
+                            List<List<KeyActionPlan>> modGroups = GroupChordPlansByModifier(plans);
+                            double targetHoldEndMs = Math.Min(eventDurationMs - 4.0, holdMs);
+                            int rollBaseMs = _settings.ChordRollMs;
+                            if (rollBaseMs < 12) rollBaseMs = 28;
+                            if (rollBaseMs > 100) rollBaseMs = 100;
+
+                            for (int g = 0; g < modGroups.Count; g++)
+                            {
+                                if (_stopRequested || _pauseRequested)
+                                {
+                                    _resumeEventIndex = idx;
+                                    FinalizePauseOrStop(toggleMode);
+                                    return;
+                                }
+
+                                List<KeyActionPlan> grp = modGroups[g];
+                                bool needLeft = grp[0].NeedLeftMouse;
+                                bool needMiddle = grp[0].NeedMiddleMouse;
+                                bool needRight = grp[0].NeedRightMouse;
+
+                                bool modifierChanged = (needLeft != virtualLeftHeld) ||
+                                                       (needMiddle != virtualMiddleHeld) ||
+                                                       (needRight != virtualRightHeld);
+
+                                if (modifierChanged)
+                                {
+                                    _input.SetMouseButton(needLeft, needMiddle, needRight, toggleMode);
+                                    virtualLeftHeld = needLeft;
+                                    virtualMiddleHeld = needMiddle;
+                                    virtualRightHeld = needRight;
+
+                                    int leadMs = Math.Max(0, _settings.ModifierLeadMs);
+                                    if (leadMs > 0)
+                                    {
+                                        PreciseSleep(leadMs);
+                                    }
+                                }
+
+                                if (_stopRequested || _pauseRequested)
+                                {
+                                    _resumeEventIndex = idx;
+                                    FinalizePauseOrStop(toggleMode);
+                                    return;
+                                }
+
+                                // Press all unique keys in this modifier group simultaneously
+                                List<int> activeSlots = new List<int>();
+                                List<ushort> pressedVks = new List<ushort>();
+                                for (int p = 0; p < grp.Count; p++)
+                                {
+                                    if (!activeSlots.Contains(grp[p].KeySlotIndex)) activeSlots.Add(grp[p].KeySlotIndex);
+                                    if (!pressedVks.Contains(grp[p].VirtualKey))
+                                    {
+                                        pressedVks.Add(grp[p].VirtualKey);
+                                        _input.KeyDown(grp[p].VirtualKey);
+                                    }
+                                }
+
+                                EmitSnapshot(
+                                    idx,
+                                    evt.GetDisplayLabel(),
+                                    BuildUpcomingText(_currentScore, idx + 1),
+                                    virtualLeftHeld, virtualMiddleHeld, virtualRightHeld,
+                                    activeSlots, 0);
+
+                                bool isLastGroup = (g == modGroups.Count - 1);
+                                if (!isLastGroup)
+                                {
+                                    double nowMs = eventSw.Elapsed.TotalMilliseconds;
+                                    double remainForChord = Math.Max(18.0, targetHoldEndMs - nowMs);
+                                    int groupsRemaining = modGroups.Count - g;
+                                    double sliceMs = Math.Min(rollBaseMs, Math.Max(16.0, remainForChord / (groupsRemaining + 0.6)));
+                                    PreciseWait(eventSw, nowMs + sliceMs);
+
+                                    for (int p = 0; p < pressedVks.Count; p++)
+                                    {
+                                        _input.KeyUp(pressedVks[p]);
+                                    }
+
+                                    // Brief modifier settle before switching mouse button for next octave group
+                                    int midTail = Math.Min(8, Math.Max(0, _settings.ModifierTailMs));
+                                    if (midTail > 0) PreciseSleep(midTail);
+                                }
+                                else
+                                {
+                                    double nowMs = eventSw.Elapsed.TotalMilliseconds;
+                                    double finalTarget = Math.Max(nowMs + Math.Min(24.0, Math.Max(14.0, eventDurationMs - nowMs - 4.0)), targetHoldEndMs);
+                                    PreciseWait(eventSw, Math.Min(eventDurationMs - 4.0, finalTarget));
+
+                                    for (int p = 0; p < pressedVks.Count; p++)
+                                    {
+                                        _input.KeyUp(pressedVks[p]);
+                                    }
+                                }
                             }
                         }
 
@@ -400,17 +482,21 @@ namespace AutoInstrumentPlayer.Engine
                             ScoreEvent nextEvt = _currentScore.Events[idx + 1];
                             if (!nextEvt.IsRest)
                             {
-                                KeyActionPlan nextPlan = ScoreParser.ResolveKeyAction(
-                                    nextEvt.Notes[0],
+                                List<KeyActionPlan> nextPlans = ScoreParser.ResolveEventPlans(
+                                    nextEvt,
                                     _keyConfig,
                                     (HighOneStrategy)_settings.HighOneMode,
                                     virtualLeftHeld);
-                                if (nextPlan != null &&
-                                    (nextPlan.NeedLeftMouse != virtualLeftHeld ||
-                                     nextPlan.NeedMiddleMouse != virtualMiddleHeld ||
-                                     nextPlan.NeedRightMouse != virtualRightHeld))
+                                if (nextPlans.Count > 0)
                                 {
-                                    releaseModifiersNow = true;
+                                    List<List<KeyActionPlan>> nextGroups = GroupChordPlansByModifier(nextPlans);
+                                    KeyActionPlan nextFirst = nextGroups[0][0];
+                                    if (nextFirst.NeedLeftMouse != virtualLeftHeld ||
+                                        nextFirst.NeedMiddleMouse != virtualMiddleHeld ||
+                                        nextFirst.NeedRightMouse != virtualRightHeld)
+                                    {
+                                        releaseModifiersNow = true;
+                                    }
                                 }
                             }
                         }
@@ -464,6 +550,61 @@ namespace AutoInstrumentPlayer.Engine
                     Win32Input.timeEndPeriod(1);
                 }
             }
+        }
+
+        /// <summary>
+        /// Groups chord KeyActionPlans by their required mouse modifier state (LMB/MMB/RMB),
+        /// ordered from lowest pitch group to highest pitch group so bass enters first and melody sustains longest.
+        /// </summary>
+        public static List<List<KeyActionPlan>> GroupChordPlansByModifier(List<KeyActionPlan> plans)
+        {
+            List<List<KeyActionPlan>> groups = new List<List<KeyActionPlan>>();
+            if (plans == null || plans.Count == 0) return groups;
+
+            for (int i = 0; i < plans.Count; i++)
+            {
+                KeyActionPlan p = plans[i];
+                List<KeyActionPlan> matched = null;
+                for (int g = 0; g < groups.Count; g++)
+                {
+                    KeyActionPlan head = groups[g][0];
+                    if (head.NeedLeftMouse == p.NeedLeftMouse &&
+                        head.NeedMiddleMouse == p.NeedMiddleMouse &&
+                        head.NeedRightMouse == p.NeedRightMouse)
+                    {
+                        matched = groups[g];
+                        break;
+                    }
+                }
+                if (matched == null)
+                {
+                    matched = new List<KeyActionPlan>();
+                    groups.Add(matched);
+                }
+                matched.Add(p);
+            }
+
+            if (groups.Count > 1)
+            {
+                groups.Sort(delegate (List<KeyActionPlan> a, List<KeyActionPlan> b)
+                {
+                    int minA = int.MaxValue;
+                    for (int i = 0; i < a.Count; i++)
+                    {
+                        int m = a[i].Pitch != null ? a[i].Pitch.ToMidiNote() : 60;
+                        if (m < minA) minA = m;
+                    }
+                    int minB = int.MaxValue;
+                    for (int i = 0; i < b.Count; i++)
+                    {
+                        int m = b[i].Pitch != null ? b[i].Pitch.ToMidiNote() : 60;
+                        if (m < minB) minB = m;
+                    }
+                    return minA.CompareTo(minB);
+                });
+            }
+
+            return groups;
         }
 
         private void FinalizePauseOrStop(bool toggleMode)

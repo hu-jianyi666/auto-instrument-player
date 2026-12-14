@@ -339,6 +339,7 @@
                                     <Button Content="7" Tag="7" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
                                     <Button Content="0 休止" Tag="0" Style="{StaticResource ModernButtonStyle}" Padding="8,3" Margin="0,0,6,0" Click="BtnQuickNote_Click"/>
                                     <Button Content="[连音]" Tag="BRACKET" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnQuickSymbol_Click" ToolTip="插入半拍连音括号 [...]"/>
+                                    <Button Content="(和音)" Tag="CHORD" Style="{StaticResource ModernButtonStyle}" Background="#1E293B" BorderBrush="#38BDF8" Padding="7,3" Margin="0,0,3,0" Click="BtnQuickSymbol_Click" ToolTip="插入和音括号 (...)；选中多个音符后点击可直接包成和音并实时试听！支持 (1 3 5)、(135)、（1 3 5）"/>
                                     <Button Content="- 延音" Tag="-" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,8,0" Click="BtnQuickSymbol_Click" ToolTip="延长前一个音符 1 拍"/>
                                     <Border Width="1" Height="18" Background="#2A3A52" Margin="0,0,8,0"/>
                                     <Button Content="-8度" Tag="-12" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnTranspose_Click" ToolTip="整首曲谱一键降 1 个八度（钢琴高音谱改笛子神器）"/>
@@ -475,6 +476,7 @@
                                                 </ComboBox>
 
                                                 <CheckBox x:Name="ChkKeepMouseHeld" Content="连续同音区保持鼠标按住不松手（防抖更丝滑）" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                                <CheckBox x:Name="ChkMidiKeepChords" Content="MIDI 导入自动保留和音（同拍最多 3 音生成 (1 3 5) 和音谱）" Margin="0,6,0,0" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
                                             </StackPanel>
 
                                             <StackPanel Grid.Column="2">
@@ -511,13 +513,17 @@
                                                 <TextBlock Text="连音按住占比 (0.3~0.95):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
                                                 <TextBox x:Name="TxtSustainRatio" Style="{StaticResource DarkTextBoxStyle}" Text="0.82" TextChanged="TimingText_Changed"/>
                                             </StackPanel>
-                                            <StackPanel Margin="0,0,10,0">
+                                            <StackPanel Margin="0,0,10,8">
                                                 <TextBlock Text="点按按住时长 (ms):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
                                                 <TextBox x:Name="TxtTapHoldMs" Style="{StaticResource DarkTextBoxStyle}" Text="45" TextChanged="TimingText_Changed"/>
                                             </StackPanel>
-                                            <StackPanel Margin="0,0,0,0">
+                                            <StackPanel Margin="0,0,0,8">
                                                 <TextBlock Text="点击按钮倒计时 (ms):" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,3"/>
                                                 <TextBox x:Name="TxtCountdownMs" Style="{StaticResource DarkTextBoxStyle}" Text="2000" TextChanged="TimingText_Changed" ToolTip="点击界面按钮启动时的切屏倒计时；在游戏内按 F9 将立即开始"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,10,0">
+                                                <TextBlock Text="跨音区和音滚奏 (ms):" Foreground="#38BDF8" FontSize="11.5" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="TxtChordRollMs" Style="{StaticResource DarkTextBoxStyle}" Text="28" TextChanged="TimingText_Changed" ToolTip="跨八度/半音和音如 (-5 1 3) 分组切鼠标时的滚奏间隔（推荐 22~35ms，同音区和音则 0 延迟真正同时按下）"/>
                                             </StackPanel>
                                         </UniformGrid>
                                     </StackPanel>
@@ -560,7 +566,9 @@
                                             • 音高写法：中音 1~7 ｜ 高音 +1~+7 (也支持 1' 或 1̇) ｜ 倍高音 ++1 ｜ 低音 -1~-7 (也支持 1, 或 1̣) ｜ 休止 0&#x0a;
                                             • 时值写法：默认=1拍 ｜ / = 半拍(0.5拍) ｜ // = 1/4拍 ｜ = = 延长半拍(1.5拍) ｜ - = 延长1拍 (如 1 - 为2拍)&#x0a;
                                             • 快捷连音：[5 6 +1] 方括号内全部按半拍演奏！[[1 2 3 4]] 双层方括号按1/4拍演奏！&#x0a;
-                                            • 同时多音：(1 3 5) 圆括号内音符同时按下｜ 速度指令：@bpm 76 ｜ 注释：// 后面内容会被忽略
+                                            • 和音写法：(1 3 5) 圆括号内音符同时演奏！支持空格 (1 3 5)、紧凑 (135)、中文括号 （1 3 5）；时值写在括号后如 (1 3 5)/、(1 3 5)-&#x0a;
+                                            • 跨音区和音：如 (-5 1 3) 或 (1 #4 5)，试听时多音齐响，实战自动按音区分组极速滚奏切鼠标，不错音不吞键！&#x0a;
+                                            • 快捷写和音：在编辑器选中多个音符后点「(和音)」按钮即可一键包成和音并实时试听 ｜ 速度指令：@bpm 76 ｜ 注释：// 歌词或备注
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>

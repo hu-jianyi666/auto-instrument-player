@@ -12,6 +12,7 @@ namespace AutoInstrumentPlayer.Engine
         public int Bpm;
         public string ScoreText;
         public int NoteCount;
+        public int ChordCount;
         public int TransposeSemitones;
     }
 
@@ -27,6 +28,11 @@ namespace AutoInstrumentPlayer.Engine
         }
 
         public static MidiImportResult ImportMidiFile(string filePath)
+        {
+            return ImportMidiFile(filePath, true);
+        }
+
+        public static MidiImportResult ImportMidiFile(string filePath, bool preserveChords)
         {
             byte[] data = File.ReadAllBytes(filePath);
             int pos = 0;
@@ -183,39 +189,63 @@ namespace AutoInstrumentPlayer.Engine
             // Auto-transpose into instrument range C3(48)..C6(84), preferring C4..C5 center (MIDI 66)
             int bestShift = FindBestOctaveTranspose(allNotes);
 
-            // Deduplicate near-simultaneous notes (within 1/16th beat) -> keep melody top note for clean flute playback
-            List<RawMidiNote> melody = new List<RawMidiNote>();
+            // Group near-simultaneous notes (within 1/8th beat):
+            // - preserveChords == true: keep up to 3 distinct pitches per chord (bass + inner + top melody) -> (1 3 5)
+            // - preserveChords == false: keep highest melody note only
+            List<List<RawMidiNote>> eventGroups = new List<List<RawMidiNote>>();
             long chordThreshold = Math.Max(1, ticksPerQuarter / 8);
             for (int i = 0; i < allNotes.Count; i++)
             {
                 RawMidiNote cur = allNotes[i];
-                if (melody.Count > 0 && Math.Abs(cur.StartTick - melody[melody.Count - 1].StartTick) <= chordThreshold)
+                if (eventGroups.Count > 0 && Math.Abs(cur.StartTick - eventGroups[eventGroups.Count - 1][0].StartTick) <= chordThreshold)
                 {
-                    // Keep the higher melody note
-                    if (cur.NoteNumber > melody[melody.Count - 1].NoteNumber)
+                    List<RawMidiNote> grp = eventGroups[eventGroups.Count - 1];
+                    if (preserveChords)
                     {
-                        melody[melody.Count - 1] = cur;
+                        bool dupPitch = false;
+                        for (int k = 0; k < grp.Count; k++)
+                        {
+                            if (grp[k].NoteNumber == cur.NoteNumber)
+                            {
+                                dupPitch = true;
+                                if (cur.EndTick > grp[k].EndTick) grp[k].EndTick = cur.EndTick;
+                                break;
+                            }
+                        }
+                        if (!dupPitch) grp.Add(cur);
+                    }
+                    else
+                    {
+                        if (cur.NoteNumber > grp[0].NoteNumber)
+                        {
+                            grp[0] = cur;
+                        }
                     }
                     continue;
                 }
-                melody.Add(cur);
+
+                List<RawMidiNote> fresh = new List<RawMidiNote>();
+                fresh.Add(cur);
+                eventGroups.Add(fresh);
             }
 
             // Convert to Jianpu text with 1/4-beat (sixteenth) quantization
             StringBuilder sb = new StringBuilder();
             string title = Path.GetFileNameWithoutExtension(filePath);
-            sb.AppendFormat("// 由 MIDI 自动导入: {0} (八度移调: {1} 半音)\n", title, bestShift);
+            sb.AppendFormat("// 由 MIDI 自动导入: {0} (八度移调: {1} 半音 · {2})\n", title, bestShift, preserveChords ? "保留和音" : "单旋律");
             sb.AppendFormat("@bpm {0}\n\n", detectedBpm);
 
-            long cursorTick = melody[0].StartTick;
+            long cursorTick = eventGroups[0][0].StartTick;
             int tokensInLine = 0;
+            int chordCount = 0;
 
-            for (int i = 0; i < melody.Count; i++)
+            for (int i = 0; i < eventGroups.Count; i++)
             {
-                RawMidiNote cur = melody[i];
+                List<RawMidiNote> grp = eventGroups[i];
+                long startTick = grp[0].StartTick;
 
                 // Insert rest if there is a gap
-                double gapBeats = (cur.StartTick - cursorTick) / (double)ticksPerQuarter;
+                double gapBeats = (startTick - cursorTick) / (double)ticksPerQuarter;
                 if (gapBeats >= 0.20)
                 {
                     double qGap = QuantizeBeat(gapBeats);
@@ -224,20 +254,55 @@ namespace AutoInstrumentPlayer.Engine
                     tokensInLine++;
                 }
 
-                long nextStart = (i + 1 < melody.Count) ? melody[i + 1].StartTick : cur.EndTick;
-                long durTicks = Math.Min(Math.Max(cur.EndTick - cur.StartTick, ticksPerQuarter / 4), Math.Max(nextStart - cur.StartTick, ticksPerQuarter / 4));
+                long maxEndTick = grp[0].EndTick;
+                for (int k = 1; k < grp.Count; k++)
+                {
+                    if (grp[k].EndTick > maxEndTick) maxEndTick = grp[k].EndTick;
+                }
+
+                long nextStart = (i + 1 < eventGroups.Count) ? eventGroups[i + 1][0].StartTick : maxEndTick;
+                long durTicks = Math.Min(Math.Max(maxEndTick - startTick, ticksPerQuarter / 4), Math.Max(nextStart - startTick, ticksPerQuarter / 4));
                 double durBeats = QuantizeBeat(durTicks / (double)ticksPerQuarter);
 
-                int shiftedMidi = cur.NoteNumber + bestShift;
-                while (shiftedMidi < 48) shiftedMidi += 12;
-                while (shiftedMidi > 84) shiftedMidi -= 12;
+                // Shift and deduplicate into playable range C3(48)..C6(84), sort low-to-high, cap at 3 notes (bass + mid + top)
+                List<int> shiftedMidis = new List<int>();
+                for (int k = 0; k < grp.Count; k++)
+                {
+                    int sm = grp[k].NoteNumber + bestShift;
+                    while (sm < 48) sm += 12;
+                    while (sm > 84) sm -= 12;
+                    if (!shiftedMidis.Contains(sm)) shiftedMidis.Add(sm);
+                }
+                shiftedMidis.Sort();
+                if (shiftedMidis.Count > 3)
+                {
+                    List<int> trimmed = new List<int>();
+                    trimmed.Add(shiftedMidis[0]);                        // Bass
+                    trimmed.Add(shiftedMidis[shiftedMidis.Count / 2]);   // Middle harmony
+                    trimmed.Add(shiftedMidis[shiftedMidis.Count - 1]);   // Top melody
+                    shiftedMidis = trimmed;
+                }
 
-                NotePitch np = ScoreParser.FromMidiNote(shiftedMidi);
-                sb.Append(FormatTokenWithDuration(np.ToAsciiToken(), durBeats));
+                if (shiftedMidis.Count == 1)
+                {
+                    NotePitch np = ScoreParser.FromMidiNote(shiftedMidis[0]);
+                    sb.Append(FormatTokenWithDuration(np.ToAsciiToken(), durBeats));
+                }
+                else
+                {
+                    chordCount++;
+                    List<string> noteStrs = new List<string>();
+                    for (int k = 0; k < shiftedMidis.Count; k++)
+                    {
+                        noteStrs.Add(ScoreParser.FromMidiNote(shiftedMidis[k]).ToAsciiToken());
+                    }
+                    sb.Append(FormatTokenWithDuration("(" + string.Join(" ", noteStrs.ToArray()) + ")", durBeats));
+                }
+
                 sb.Append(" ");
                 tokensInLine++;
 
-                cursorTick = cur.StartTick + (long)Math.Round(durBeats * ticksPerQuarter);
+                cursorTick = startTick + (long)Math.Round(durBeats * ticksPerQuarter);
 
                 if (tokensInLine >= 10)
                 {
@@ -250,7 +315,8 @@ namespace AutoInstrumentPlayer.Engine
             res.SuggestedTitle = title;
             res.Bpm = detectedBpm;
             res.ScoreText = sb.ToString().Trim();
-            res.NoteCount = melody.Count;
+            res.NoteCount = eventGroups.Count;
+            res.ChordCount = chordCount;
             res.TransposeSemitones = bestShift;
             return res;
         }

@@ -86,10 +86,17 @@ namespace AutoInstrumentPlayer.Engine
                         continue;
                     }
 
-                    // Chord group: (1 3 5) with optional trailing duration modifiers
-                    if (c == '(')
+                    // Chord group: (1 3 5) or （1 3 5） or compact (135) with optional trailing duration modifiers
+                    if (c == '(' || c == '（')
                     {
-                        int closeIdx = line.IndexOf(')', pos + 1);
+                        char expectedClose = (c == '（') ? '）' : ')';
+                        int closeIdx = line.IndexOf(expectedClose, pos + 1);
+                        if (closeIdx < 0)
+                        {
+                            // Fallback in case user mixed half-width '(' with full-width '）' or vice versa
+                            char altClose = (c == '（') ? ')' : '）';
+                            closeIdx = line.IndexOf(altClose, pos + 1);
+                        }
                         if (closeIdx > pos)
                         {
                             string inner = line.Substring(pos + 1, closeIdx - pos - 1);
@@ -106,14 +113,23 @@ namespace AutoInstrumentPlayer.Engine
                             chordEvt.LyricLine = activeLyric;
                             chordEvt.RawToken = "(" + inner + ")" + durSuffix;
 
-                            string[] chordTokens = inner.Split(new char[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
-                            for (int ct = 0; ct < chordTokens.Length; ct++)
+                            List<string> chordTokens = TokenizeChordNotes(inner);
+                            HashSet<int> seenMidi = new HashSet<int>();
+                            for (int ct = 0; ct < chordTokens.Count; ct++)
                             {
                                 NotePitch np;
                                 string warn;
                                 if (TryParseSingleNotePitch(chordTokens[ct], out np, out warn))
                                 {
-                                    if (!np.IsRest) chordEvt.Notes.Add(np);
+                                    if (!np.IsRest)
+                                    {
+                                        int midiVal = np.ToMidiNote();
+                                        if (!seenMidi.Contains(midiVal))
+                                        {
+                                            seenMidi.Add(midiVal);
+                                            chordEvt.Notes.Add(np);
+                                        }
+                                    }
                                 }
                                 else if (!string.IsNullOrEmpty(warn))
                                 {
@@ -216,7 +232,45 @@ namespace AutoInstrumentPlayer.Engine
                 while (pos < codePart.Length)
                 {
                     char c = codePart[pos];
-                    if (char.IsWhiteSpace(c) || c == '[' || c == ']' || c == '(' || c == ')' || c == '|')
+                    if (c == '(' || c == '（')
+                    {
+                        char expectedClose = (c == '（') ? '）' : ')';
+                        int closeIdx = codePart.IndexOf(expectedClose, pos + 1);
+                        if (closeIdx < 0)
+                        {
+                            char altClose = (c == '（') ? ')' : '）';
+                            closeIdx = codePart.IndexOf(altClose, pos + 1);
+                        }
+                        if (closeIdx > pos)
+                        {
+                            string inner = codePart.Substring(pos + 1, closeIdx - pos - 1);
+                            List<string> cTokens = TokenizeChordNotes(inner);
+                            List<string> shiftedParts = new List<string>();
+                            for (int ct = 0; ct < cTokens.Count; ct++)
+                            {
+                                NotePitch cnp;
+                                string cwarn;
+                                if (TryParseSingleNotePitch(cTokens[ct], out cnp, out cwarn) && !cnp.IsRest)
+                                {
+                                    int sm = cnp.ToMidiNote() + semitoneDelta;
+                                    while (sm < 48) sm += 12;
+                                    while (sm > 84) sm -= 12;
+                                    shiftedParts.Add(FromMidiNote(sm).ToAsciiToken());
+                                }
+                                else
+                                {
+                                    shiftedParts.Add(cTokens[ct]);
+                                }
+                            }
+                            output.Append('(');
+                            output.Append(string.Join(" ", shiftedParts.ToArray()));
+                            output.Append(')');
+                            pos = closeIdx + 1;
+                            continue;
+                        }
+                    }
+
+                    if (char.IsWhiteSpace(c) || c == '[' || c == ']' || c == '(' || c == ')' || c == '（' || c == '）' || c == '|')
                     {
                         output.Append(c);
                         pos++;
@@ -235,7 +289,7 @@ namespace AutoInstrumentPlayer.Engine
                     while (pos < codePart.Length)
                     {
                         char ch = codePart[pos];
-                        if (char.IsWhiteSpace(ch) || ch == '[' || ch == ']' || ch == '(' || ch == ')' || ch == '|') break;
+                        if (char.IsWhiteSpace(ch) || ch == '[' || ch == ']' || ch == '(' || ch == ')' || ch == '（' || ch == '）' || ch == '|') break;
                         pos++;
                     }
                     string tok = codePart.Substring(start, pos - start);
@@ -317,13 +371,97 @@ namespace AutoInstrumentPlayer.Engine
             }
         }
 
+        /// <summary>
+        /// Splits the inside of a chord group (...) or （...） into individual note tokens.
+        /// Supports spaced "(1 3 5)", comma/Chinese separators "(1,3,5)" "(1、3、5)",
+        /// and compact notation "(135)" "(+1+3+5)" "(-513)" "(1#46)".
+        /// </summary>
+        public static List<string> TokenizeChordNotes(string inner)
+        {
+            List<string> tokens = new List<string>();
+            if (string.IsNullOrWhiteSpace(inner)) return tokens;
+
+            int i = 0;
+            int len = inner.Length;
+            while (i < len)
+            {
+                char c = inner[i];
+                if (char.IsWhiteSpace(c) || c == ',' || c == '，' || c == '、' || c == '&' || c == '|')
+                {
+                    i++;
+                    continue;
+                }
+
+                int start = i;
+                // Consume leading octave/accidental prefixes: + - # b
+                while (i < len && (inner[i] == '+' || inner[i] == '-' || inner[i] == '#' || inner[i] == 'b'))
+                {
+                    i++;
+                }
+
+                if (i < len && ((inner[i] >= '0' && inner[i] <= '7') || inner[i] == '_'))
+                {
+                    i++; // Consume the single pitch digit
+                    // Consume trailing pitch suffixes: ' combining dots; '#'/'b'/',' only when not directly starting the next note
+                    while (i < len)
+                    {
+                        char s = inner[i];
+                        if (s == '\'' || s == '\u0307' || s == '\u0308' || s == '\u0323')
+                        {
+                            i++;
+                        }
+                        else if (s == '#' || s == 'b')
+                        {
+                            bool followedByDigit = (i + 1 < len) && (inner[i + 1] >= '1' && inner[i + 1] <= '7');
+                            if (followedByDigit)
+                            {
+                                break; // Prefix of next note in compact chord like "(1#46)" -> "1", "#4", "6"
+                            }
+                            i++; // Trailing accidental suffix like "(1# 4 6)"
+                        }
+                        else if (s == ',')
+                        {
+                            bool followedByNote = (i + 1 < len) &&
+                                ((inner[i + 1] >= '0' && inner[i + 1] <= '7') ||
+                                 inner[i + 1] == '+' || inner[i + 1] == '-' ||
+                                 inner[i + 1] == '#' || inner[i + 1] == 'b');
+                            if (followedByNote)
+                            {
+                                break; // Treat as chord separator in "(1,3,5)"
+                            }
+                            i++; // Treat as low-octave suffix in "(1, 3, 5,)"
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+                    tokens.Add(inner.Substring(start, i - start));
+                }
+                else
+                {
+                    // Consume unrecognized chunk until separator so parser emits a helpful warning
+                    while (i < len && !char.IsWhiteSpace(inner[i]) && inner[i] != ',' && inner[i] != '，' && inner[i] != '、')
+                    {
+                        i++;
+                    }
+                    if (i > start)
+                    {
+                        tokens.Add(inner.Substring(start, i - start));
+                    }
+                }
+            }
+
+            return tokens;
+        }
+
         private static string ReadToken(string line, ref int pos)
         {
             int start = pos;
             while (pos < line.Length)
             {
                 char c = line[pos];
-                if (char.IsWhiteSpace(c) || c == '[' || c == ']' || c == '(' || c == ')')
+                if (char.IsWhiteSpace(c) || c == '[' || c == ']' || c == '(' || c == ')' || c == '（' || c == '）')
                 {
                     break;
                 }
@@ -591,6 +729,57 @@ namespace AutoInstrumentPlayer.Engine
             p.Degree = degrees[semitone];
             p.Accidental = accidentals[semitone];
             return p;
+        }
+
+        /// <summary>
+        /// Resolves all notes in a ScoreEvent into KeyActionPlans with chord-aware +1 (High Do) optimization:
+        /// - In "(1 5 +1)", chooses comma ',' (no LMB) for +1 so all 3 notes press simultaneously with zero mouse switching.
+        /// - In "(+1 +3 +5)", chooses LMB+Z for +1 so all 3 notes share LMB and press simultaneously!
+        /// </summary>
+        public static List<KeyActionPlan> ResolveEventPlans(
+            ScoreEvent evt,
+            KeyBindingConfig keyConfig,
+            HighOneStrategy highOneStrategy,
+            bool currentLeftMouseHeld)
+        {
+            List<KeyActionPlan> plans = new List<KeyActionPlan>();
+            if (evt == null || evt.IsRest || evt.Notes == null || evt.Notes.Count == 0) return plans;
+
+            if (evt.Notes.Count == 1)
+            {
+                KeyActionPlan single = ResolveKeyAction(evt.Notes[0], keyConfig, highOneStrategy, currentLeftMouseHeld);
+                if (single != null) plans.Add(single);
+                return plans;
+            }
+
+            bool hasOtherHigh = false;
+            bool hasOtherMid = false;
+            for (int i = 0; i < evt.Notes.Count; i++)
+            {
+                NotePitch np = evt.Notes[i];
+                if (np == null || np.IsRest) continue;
+                if (np.Octave == 1 && np.Degree == 1) continue;
+                if (np.Octave >= 1) hasOtherHigh = true;
+                else if (np.Octave == 0) hasOtherMid = true;
+            }
+
+            for (int i = 0; i < evt.Notes.Count; i++)
+            {
+                NotePitch np = evt.Notes[i];
+                if (np == null || np.IsRest) continue;
+
+                bool hintLeftHeld = currentLeftMouseHeld;
+                if (highOneStrategy == HighOneStrategy.AutoSmart && np.Octave == 1 && np.Degree == 1)
+                {
+                    if (hasOtherHigh && !hasOtherMid) hintLeftHeld = true;       // Share LMB with +2..+7
+                    else if (hasOtherMid && !hasOtherHigh) hintLeftHeld = false; // Share no-mouse with 1..7 via ','
+                }
+
+                KeyActionPlan plan = ResolveKeyAction(np, keyConfig, highOneStrategy, hintLeftHeld);
+                if (plan != null) plans.Add(plan);
+            }
+
+            return plans;
         }
 
         public static KeyActionPlan ResolveKeyAction(

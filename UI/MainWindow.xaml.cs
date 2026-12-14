@@ -522,6 +522,7 @@ namespace AutoInstrumentPlayer.UI
                 CmbHighOneMode.SelectedIndex = Math.Max(0, Math.Min(2, s.HighOneMode));
                 CmbPressStyle.SelectedIndex = Math.Max(0, Math.Min(1, s.PressStyle));
                 ChkKeepMouseHeld.IsChecked = s.KeepMouseModifierHeld;
+                ChkMidiKeepChords.IsChecked = s.MidiImportKeepChords;
 
                 SelectInstrumentByTag(s.PreviewInstrument);
 
@@ -531,6 +532,7 @@ namespace AutoInstrumentPlayer.UI
                 TxtSustainRatio.Text = s.SustainRatio.ToString("0.00", CultureInfo.InvariantCulture);
                 TxtTapHoldMs.Text = s.TapHoldMs.ToString();
                 TxtCountdownMs.Text = s.CountdownMs.ToString();
+                TxtChordRollMs.Text = s.ChordRollMs.ToString();
 
                 UpdateHotkeyHeaderText();
                 UpdateVirtualDeckVisuals(false, false, false, new List<int>());
@@ -710,14 +712,20 @@ namespace AutoInstrumentPlayer.UI
             double speed = _config != null ? _config.Settings.SpeedMultiplier : 1.0;
             double totalSeconds = (_parsedScore.TotalBeats * 60.0 / Math.Max(20, _parsedScore.Bpm)) / Math.Max(0.25, speed);
             int noteEvents = 0;
+            int chordEvents = 0;
             for (int i = 0; i < _parsedScore.Events.Count; i++)
             {
-                if (!_parsedScore.Events[i].IsRest) noteEvents++;
+                if (!_parsedScore.Events[i].IsRest)
+                {
+                    noteEvents++;
+                    if (_parsedScore.Events[i].Notes.Count > 1) chordEvents++;
+                }
             }
 
+            string chordPart = chordEvents > 0 ? string.Format(" (含 {0} 处和音)", chordEvents) : "";
             TxtParseSummary.Text = string.Format(
-                "已解析 {0} 个音符 · 共 {1:0.#} 拍 · 预计时长 {2:0.0} 秒 (生效 BPM: {3})",
-                noteEvents, _parsedScore.TotalBeats, totalSeconds, _parsedScore.Bpm);
+                "已解析 {0} 个音符{1} · 共 {2:0.#} 拍 · 预计时长 {3:0.0} 秒 (生效 BPM: {4})",
+                noteEvents, chordPart, _parsedScore.TotalBeats, totalSeconds, _parsedScore.Bpm);
 
             if (_parsedScore.Warnings.Count > 0)
             {
@@ -1025,13 +1033,31 @@ namespace AutoInstrumentPlayer.UI
                 }
             }
 
+            bool insideChord = IsCaretInsideChord(TxtScoreEditor.Text ?? "", TxtScoreEditor.CaretIndex);
             string beatSuffix = "";
-            if (CmbInsertBeat.SelectedIndex == 0) beatSuffix = "//";
-            else if (CmbInsertBeat.SelectedIndex == 1) beatSuffix = "/";
-            else if (CmbInsertBeat.SelectedIndex == 3) beatSuffix = "=";
-            else if (CmbInsertBeat.SelectedIndex == 4) beatSuffix = "-";
+            if (!insideChord)
+            {
+                if (CmbInsertBeat.SelectedIndex == 0) beatSuffix = "//";
+                else if (CmbInsertBeat.SelectedIndex == 1) beatSuffix = "/";
+                else if (CmbInsertBeat.SelectedIndex == 3) beatSuffix = "=";
+                else if (CmbInsertBeat.SelectedIndex == 4) beatSuffix = "-";
+            }
 
             InsertTextAtCaret(token + beatSuffix + " ");
+        }
+
+        private static bool IsCaretInsideChord(string text, int caret)
+        {
+            if (string.IsNullOrEmpty(text) || caret <= 0) return false;
+            int pos = Math.Min(caret, text.Length) - 1;
+            while (pos >= 0)
+            {
+                char c = text[pos];
+                if (c == '(' || c == '（') return true;
+                if (c == ')' || c == '）' || c == '\n' || c == '\r') return false;
+                pos--;
+            }
+            return false;
         }
 
         private void BtnQuickSymbol_Click(object sender, RoutedEventArgs e)
@@ -1041,10 +1067,63 @@ namespace AutoInstrumentPlayer.UI
             string tag = btn.Tag.ToString();
             if (tag == "BRACKET")
             {
-                int caret = TxtScoreEditor.CaretIndex;
-                TxtScoreEditor.Text = TxtScoreEditor.Text.Insert(caret, "[ ] ");
-                TxtScoreEditor.CaretIndex = caret + 1;
-                TxtScoreEditor.Focus();
+                if (TxtScoreEditor.SelectionLength > 0)
+                {
+                    int start = TxtScoreEditor.SelectionStart;
+                    string sel = (TxtScoreEditor.SelectedText ?? "").Trim();
+                    string wrapped = "[" + sel + "] ";
+                    TxtScoreEditor.Text = TxtScoreEditor.Text.Remove(start, TxtScoreEditor.SelectionLength).Insert(start, wrapped);
+                    TxtScoreEditor.CaretIndex = start + wrapped.Length;
+                    TxtScoreEditor.Focus();
+                }
+                else
+                {
+                    int caret = TxtScoreEditor.CaretIndex;
+                    TxtScoreEditor.Text = TxtScoreEditor.Text.Insert(caret, "[ ] ");
+                    TxtScoreEditor.CaretIndex = caret + 1;
+                    TxtScoreEditor.Focus();
+                }
+            }
+            else if (tag == "CHORD")
+            {
+                if (TxtScoreEditor.SelectionLength > 0)
+                {
+                    int start = TxtScoreEditor.SelectionStart;
+                    string sel = (TxtScoreEditor.SelectedText ?? "").Trim();
+                    sel = sel.Trim('(', ')', '（', '）').Trim();
+
+                    List<string> chordTokens = ScoreParser.TokenizeChordNotes(sel);
+                    List<NotePitch> previewNotes = new List<NotePitch>();
+                    for (int i = 0; i < chordTokens.Count; i++)
+                    {
+                        NotePitch np;
+                        string w;
+                        if (ScoreParser.TryParseSingleNotePitch(chordTokens[i], out np, out w) && !np.IsRest)
+                        {
+                            previewNotes.Add(np);
+                        }
+                    }
+
+                    string normalizedInner = chordTokens.Count > 0 ? string.Join(" ", chordTokens.ToArray()) : sel;
+                    string wrapped = "(" + normalizedInner + ") ";
+                    TxtScoreEditor.Text = TxtScoreEditor.Text.Remove(start, TxtScoreEditor.SelectionLength).Insert(start, wrapped);
+                    TxtScoreEditor.CaretIndex = start + wrapped.Length - 1;
+                    TxtScoreEditor.Focus();
+
+                    if (previewNotes.Count > 0 && _config != null)
+                    {
+                        _engine.PlayChordPreviewNotes(previewNotes, _config.Settings.PreviewInstrument);
+                        TxtPlaybackBanner.Text = string.Format("✓ 已生成和音 ({0}) 并实时试听（括号后可加 / 或 - 调整拍长）", normalizedInner);
+                        TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                    }
+                }
+                else
+                {
+                    int caret = TxtScoreEditor.CaretIndex;
+                    TxtScoreEditor.Text = TxtScoreEditor.Text.Insert(caret, "( ) ");
+                    TxtScoreEditor.CaretIndex = caret + 1;
+                    TxtScoreEditor.Focus();
+                }
             }
             else
             {
@@ -1236,12 +1315,15 @@ namespace AutoInstrumentPlayer.UI
 
                     if (ext == ".mid" || ext == ".midi" || isMidiMagic)
                     {
-                        MidiImportResult res = MidiImporter.ImportMidiFile(fp);
+                        bool keepChords = (_config == null || _config.Settings == null) ? true : _config.Settings.MidiImportKeepChords;
+                        MidiImportResult res = MidiImporter.ImportMidiFile(fp, keepChords);
                         SongEntry song = new SongEntry();
                         song.Name = res.SuggestedTitle + " (MIDI导入)";
                         song.Category = "MIDI导入";
                         song.Bpm = res.Bpm;
-                        song.Notes = string.Format("从 MIDI 导入：共 {0} 个旋律音符，自动移调 {1} 半音。", res.NoteCount, res.TransposeSemitones);
+                        song.Notes = res.ChordCount > 0
+                            ? string.Format("从 MIDI 导入：共 {0} 拍事件（含 {1} 处和音），自动移调 {2} 半音。", res.NoteCount, res.ChordCount, res.TransposeSemitones)
+                            : string.Format("从 MIDI 导入：共 {0} 个旋律音符，自动移调 {1} 半音。", res.NoteCount, res.TransposeSemitones);
                         song.ScoreText = res.ScoreText;
                         candidates.Add(song);
                     }
@@ -1590,6 +1672,7 @@ namespace AutoInstrumentPlayer.UI
 
             _config.Settings.LoopPlayback = (ChkLoop.IsChecked == true);
             _config.Settings.KeepMouseModifierHeld = (ChkKeepMouseHeld.IsChecked == true);
+            _config.Settings.MidiImportKeepChords = (ChkMidiKeepChords.IsChecked == true);
             _config.Settings.MouseMode = Math.Max(0, CmbMouseMode.SelectedIndex);
             _config.Settings.HighOneMode = Math.Max(0, CmbHighOneMode.SelectedIndex);
             _config.Settings.PressStyle = Math.Max(0, CmbPressStyle.SelectedIndex);
@@ -1647,6 +1730,7 @@ namespace AutoInstrumentPlayer.UI
             if (int.TryParse(TxtMinGapMs.Text.Trim(), out iv) && iv >= 5 && iv <= 200) _config.Settings.MinReleaseGapMs = iv;
             if (int.TryParse(TxtTapHoldMs.Text.Trim(), out iv) && iv >= 15 && iv <= 400) _config.Settings.TapHoldMs = iv;
             if (int.TryParse(TxtCountdownMs.Text.Trim(), out iv) && iv >= 0 && iv <= 10000) _config.Settings.CountdownMs = iv;
+            if (TxtChordRollMs != null && int.TryParse(TxtChordRollMs.Text.Trim(), out iv) && iv >= 10 && iv <= 120) _config.Settings.ChordRollMs = iv;
             if (double.TryParse(TxtSustainRatio.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dv) && dv >= 0.25 && dv <= 0.96)
             {
                 _config.Settings.SustainRatio = dv;

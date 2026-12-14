@@ -133,6 +133,10 @@ namespace AutoInstrumentPlayer.Storage
                     config.KeyBindings.NoteKeys = new string[] { "Z", "X", "C", "V", "B", "N", "M", "," };
                 }
                 if (config.Settings == null) config.Settings = new PlaybackSettings();
+                if (config.Settings.ChordRollMs < 10 || config.Settings.ChordRollMs > 120)
+                {
+                    config.Settings.ChordRollMs = 28;
+                }
                 if (config.Settings.HudOpacity < 0.35 || config.Settings.HudOpacity > 1.0)
                 {
                     config.Settings.HudOpacity = 0.94;
