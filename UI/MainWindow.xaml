@@ -8,8 +8,10 @@
         Background="#0A0E15"
         WindowStartupLocation="CenterScreen"
         AllowDrop="True"
+        PreviewDragEnter="Window_PreviewDragOver"
         PreviewDragOver="Window_PreviewDragOver"
-        Drop="Window_Drop"
+        PreviewDragLeave="Window_PreviewDragLeave"
+        PreviewDrop="Window_PreviewDrop"
         Closing="Window_Closing">
     <Grid>
         <Grid.RowDefinitions>
@@ -120,6 +122,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <Grid Grid.Row="0" Margin="2,0,2,7">
@@ -202,8 +205,13 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
+                    <!-- Drag-Drop Hint Strip -->
+                    <Border Grid.Row="4" Background="#0D1420" BorderBrush="#24334B" BorderThickness="1" CornerRadius="6" Padding="7,4" Margin="0,7,0,0">
+                        <TextBlock Text="📥 支持直接拖入 .txt / .json / .mid 曲谱" Foreground="#64748B" FontSize="10.5" HorizontalAlignment="Center" FontFamily="Microsoft YaHei UI"/>
+                    </Border>
+
                     <!-- Library Action Buttons -->
-                    <Grid Grid.Row="4" Margin="0,9,0,0">
+                    <Grid Grid.Row="5" Margin="0,7,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="6"/>
@@ -634,5 +642,24 @@
                 </Grid>
             </Grid>
         </Border>
+
+        <!-- ==================== DRAG-AND-DROP VISUAL OVERLAY ==================== -->
+        <Grid x:Name="DropOverlay" Grid.RowSpan="3" Background="#CC090D16" Visibility="Collapsed" IsHitTestVisible="False">
+            <Border x:Name="DropOverlayCard"
+                    Width="460" Height="175"
+                    CornerRadius="16"
+                    Background="#F0121926"
+                    BorderBrush="#38BDF8"
+                    BorderThickness="2"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="24">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock x:Name="TxtDropIcon" Text="📥" FontSize="36" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="TxtDropTitle" Text="松开鼠标即可自动导入曲谱" FontFamily="Microsoft YaHei UI" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="TxtDropSub" Text="自动识别 TXT 简谱 / JSON 单曲与歌单包 / MIDI (.mid) 文件" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center"/>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

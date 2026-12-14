@@ -1128,18 +1128,73 @@ namespace AutoInstrumentPlayer.UI
             }
         }
 
+        public static bool IsSupportedImportExtension(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            string ext = Path.GetExtension(filePath).ToLowerInvariant();
+            return ext == ".txt" || ext == ".json" || ext == ".mid" || ext == ".midi";
+        }
+
         private void Window_PreviewDragOver(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effects = DragDropEffects.None;
+                e.Handled = true;
+                return;
+            }
+
+            string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            int validCount = 0;
+            int rejectedCount = 0;
+            if (files != null)
+            {
+                for (int i = 0; i < files.Length; i++)
+                {
+                    if (File.Exists(files[i]) && IsSupportedImportExtension(files[i])) validCount++;
+                    else rejectedCount++;
+                }
+            }
+
+            DropOverlay.Visibility = Visibility.Visible;
+            if (validCount > 0)
             {
                 e.Effects = DragDropEffects.Copy;
-                e.Handled = true;
+                DropOverlayCard.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                TxtDropIcon.Text = "📥";
+                TxtDropTitle.Text = string.Format("松开鼠标导入 {0} 个曲谱文件", validCount);
+                TxtDropTitle.Foreground = new SolidColorBrush(Color.FromRgb(248, 250, 252));
+                TxtDropSub.Text = rejectedCount > 0
+                    ? string.Format("自动识别 TXT / JSON / MIDI（其余 {0} 个非曲谱文件将被自动拒绝）", rejectedCount)
+                    : "自动识别 TXT 简谱 / JSON 单曲与歌单包 / MIDI (.mid) 文件";
+            }
+            else
+            {
+                e.Effects = DragDropEffects.None;
+                DropOverlayCard.BorderBrush = new SolidColorBrush(Color.FromRgb(244, 63, 94));
+                TxtDropIcon.Text = "🚫";
+                TxtDropTitle.Text = "不支持的文件格式，已自动拒绝";
+                TxtDropTitle.Foreground = new SolidColorBrush(Color.FromRgb(251, 113, 133));
+                TxtDropSub.Text = "仅支持拖入 .txt 简谱、.json 曲谱/歌单包 或 .mid MIDI 文件";
+            }
+
+            e.Handled = true;
+        }
+
+        private void Window_PreviewDragLeave(object sender, DragEventArgs e)
+        {
+            Point pt = e.GetPosition(this);
+            if (pt.X <= 2 || pt.Y <= 2 || pt.X >= ActualWidth - 2 || pt.Y >= ActualHeight - 2)
+            {
+                DropOverlay.Visibility = Visibility.Collapsed;
             }
         }
 
-        private void Window_Drop(object sender, DragEventArgs e)
+        private void Window_PreviewDrop(object sender, DragEventArgs e)
         {
+            DropOverlay.Visibility = Visibility.Collapsed;
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Handled = true;
             string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (files == null || files.Length == 0) return;
             ImportFilesBatch(files);
@@ -1152,19 +1207,34 @@ namespace AutoInstrumentPlayer.UI
 
             int imported = 0;
             int skippedDup = 0;
+            int rejectedUnsupported = 0;
             int failed = 0;
             string firstNewId = "";
+            List<string> rejectedNames = new List<string>();
             StringBuilder errLog = new StringBuilder();
 
             for (int i = 0; i < filePaths.Length; i++)
             {
                 string fp = filePaths[i];
-                if (string.IsNullOrEmpty(fp) || !File.Exists(fp)) continue;
+                if (string.IsNullOrEmpty(fp)) continue;
+
+                if (Directory.Exists(fp) || !File.Exists(fp) || !IsSupportedImportExtension(fp))
+                {
+                    rejectedUnsupported++;
+                    if (rejectedNames.Count < 5) rejectedNames.Add(Path.GetFileName(fp));
+                    continue;
+                }
+
                 string ext = Path.GetExtension(fp).ToLowerInvariant();
                 try
                 {
                     List<SongEntry> candidates = new List<SongEntry>();
-                    if (ext == ".mid" || ext == ".midi")
+
+                    // Auto-detect format by magic bytes / content as well as extension
+                    byte[] headBytes = ReadFileHeaderBytes(fp, 4);
+                    bool isMidiMagic = (headBytes.Length >= 4 && headBytes[0] == 0x4D && headBytes[1] == 0x54 && headBytes[2] == 0x68 && headBytes[3] == 0x64);
+
+                    if (ext == ".mid" || ext == ".midi" || isMidiMagic)
                     {
                         MidiImportResult res = MidiImporter.ImportMidiFile(fp);
                         SongEntry song = new SongEntry();
@@ -1179,15 +1249,34 @@ namespace AutoInstrumentPlayer.UI
                     {
                         candidates.AddRange(ConfigStore.ImportSongsFromJson(fp));
                     }
-                    else if (ext == ".txt")
+                    else
                     {
-                        SongEntry song = new SongEntry();
-                        song.Name = Path.GetFileNameWithoutExtension(fp).Replace("-韵律笛手", "");
-                        song.Category = "文本导入";
-                        song.ScoreText = File.ReadAllText(fp, Encoding.UTF8);
-                        ParsedScore ps = ScoreParser.Parse(song.ScoreText, 88);
-                        song.Bpm = ps.Bpm;
-                        candidates.Add(song);
+                        // .txt: auto-detect if user accidentally renamed a JSON file to .txt
+                        string rawText = File.ReadAllText(fp, Encoding.UTF8);
+                        string trimmed = (rawText ?? "").TrimStart();
+                        if (trimmed.StartsWith("{") && (trimmed.Contains("\"ScoreText\"") || trimmed.Contains("\"Songs\"")))
+                        {
+                            candidates.AddRange(ConfigStore.ImportSongsFromJson(fp));
+                        }
+                        else
+                        {
+                            ParsedScore ps = ScoreParser.Parse(rawText, 88);
+                            int validNotes = 0;
+                            for (int eIdx = 0; eIdx < ps.Events.Count; eIdx++)
+                            {
+                                if (!ps.Events[eIdx].IsRest) validNotes++;
+                            }
+                            if (validNotes == 0)
+                            {
+                                throw new InvalidDataException("未解析到有效简谱音符，已拒绝导入。");
+                            }
+                            SongEntry song = new SongEntry();
+                            song.Name = Path.GetFileNameWithoutExtension(fp).Replace("-韵律笛手", "");
+                            song.Category = "文本导入";
+                            song.ScoreText = rawText;
+                            song.Bpm = ps.Bpm;
+                            candidates.Add(song);
+                        }
                     }
 
                     for (int s = candidates.Count - 1; s >= 0; s--)
@@ -1218,7 +1307,7 @@ namespace AutoInstrumentPlayer.UI
                 catch (Exception ex)
                 {
                     failed++;
-                    if (errLog.Length < 200) errLog.AppendFormat("\n• {0}: {1}", Path.GetFileName(fp), ex.Message);
+                    if (errLog.Length < 220) errLog.AppendFormat("\n• {0}: {1}", Path.GetFileName(fp), ex.Message);
                 }
             }
 
@@ -1226,13 +1315,48 @@ namespace AutoInstrumentPlayer.UI
             {
                 ConfigStore.Save(_config);
                 RefreshSongList(firstNewId);
-                string dupText = skippedDup > 0 ? string.Format("，自动去重跳过 {0} 首重复曲谱", skippedDup) : "";
-                TxtPlaybackBanner.Text = string.Format("✓ 导入完成：新增 {0} 首{1}", imported, dupText);
+                string dupText = skippedDup > 0 ? string.Format("，去重跳过 {0} 首", skippedDup) : "";
+                string rejText = rejectedUnsupported > 0 ? string.Format("，已拒绝 {0} 个不支持格式", rejectedUnsupported) : "";
+                TxtPlaybackBanner.Text = string.Format("✓ 导入完成：新增 {0} 首{1}{2}", imported, dupText, rejText);
                 TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
             }
+            else if (rejectedUnsupported > 0 && failed == 0)
+            {
+                TxtPlaybackBanner.Text = string.Format("🚫 已自动拒绝 {0} 个不支持的文件（仅支持 .txt / .json / .mid）", rejectedUnsupported);
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(251, 113, 133));
+                MessageBox.Show(
+                    string.Format("以下 {0} 个文件不是受支持的曲谱格式，已自动拒绝：\n• {1}\n\n仅支持导入：.txt 简谱、.json 曲谱/歌单包、.mid MIDI 文件。",
+                        rejectedUnsupported, string.Join("\n• ", rejectedNames.ToArray())),
+                    "格式不支持", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
             if (failed > 0)
             {
-                MessageBox.Show(string.Format("成功新增 {0} 首，去重跳过 {1} 首，{2} 个文件失败：{3}", imported, skippedDup, failed, errLog.ToString()), "批量导入结果", MessageBoxButton.OK, MessageBoxImage.Warning);
+                string extraRej = rejectedUnsupported > 0 ? string.Format("，拒绝 {0} 个非曲谱格式", rejectedUnsupported) : "";
+                MessageBox.Show(string.Format("新增 {0} 首，去重跳过 {1} 首{2}，{3} 个解析失败：{4}", imported, skippedDup, extraRej, failed, errLog.ToString()), "批量导入结果", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private static byte[] ReadFileHeaderBytes(string filePath, int count)
+        {
+            try
+            {
+                using (FileStream fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    byte[] buf = new byte[count];
+                    int read = fs.Read(buf, 0, count);
+                    if (read < count)
+                    {
+                        byte[] trimmed = new byte[read];
+                        Array.Copy(buf, trimmed, read);
+                        return trimmed;
+                    }
+                    return buf;
+                }
+            }
+            catch
+            {
+                return new byte[0];
             }
         }
 
