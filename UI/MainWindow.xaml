@@ -114,9 +114,20 @@
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: SONG LIBRARY -->
-            <Border Grid.Column="0" Background="#111722" BorderBrush="#222E42" BorderThickness="1" CornerRadius="12" Padding="12">
+            <Border Grid.Column="0" Background="#111722" BorderBrush="#222E42" BorderThickness="1" CornerRadius="12" Padding="12" ContextMenuOpening="LibraryContextMenu_Opening">
+                <Border.ContextMenu>
+                    <ContextMenu x:Name="LibraryContextMenu">
+                        <MenuItem Header="📁 新建文件夹..." Click="MenuNewFolder_Click"/>
+                        <MenuItem x:Name="MenuMoveToFolder" Header="📂 移动到文件夹"/>
+                        <MenuItem x:Name="MenuToggleFav" Header="⭐ 收藏 / 取消收藏" Click="MenuToggleFav_Click"/>
+                        <MenuItem x:Name="MenuRenameFolder" Header="✏ 重命名当前文件夹..." Click="MenuRenameFolder_Click"/>
+                        <MenuItem x:Name="MenuDeleteFolder" Header="🗑 删除当前文件夹（保留曲谱）" Click="MenuDeleteFolder_Click"/>
+                        <MenuItem x:Name="MenuDeleteSong" Header="🗑 删除选中曲谱" Click="MenuDeleteSong_Click"/>
+                    </ContextMenu>
+                </Border.ContextMenu>
                 <Grid>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -130,23 +141,30 @@
                             <Border Width="3" Height="14" CornerRadius="1.5" Background="#EF4444" Margin="0,0,7,0"/>
                             <TextBlock Text="曲谱库" FontFamily="Microsoft YaHei UI" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
                         </StackPanel>
-                        <Border Background="#172030" CornerRadius="10" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtSongCount" Text="41 首" FontSize="11" Foreground="#38BDF8" FontWeight="SemiBold"/>
-                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Content="+文件夹" Style="{StaticResource ModernButtonStyle}" Padding="6,2" FontSize="10.5" Margin="0,0,5,0" Click="MenuNewFolder_Click" ToolTip="新建自定义曲谱文件夹（在曲谱库右键也可弹出新建文件夹菜单）"/>
+                            <Border Background="#172030" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtSongCount" Text="41 首" FontSize="11" Foreground="#38BDF8" FontWeight="SemiBold"/>
+                            </Border>
+                        </StackPanel>
                     </Grid>
 
-                    <TextBox x:Name="TxtSearchSong" Grid.Row="1" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,6" TextChanged="TxtSearchSong_TextChanged" ToolTip="按曲名搜索曲谱；支持直接把 .txt/.json/.mid 拖入窗口批量导入"/>
+                    <TextBox x:Name="TxtSearchSong" Grid.Row="1" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,6" TextChanged="TxtSearchSong_TextChanged" ToolTip="按曲名或文件夹名搜索；支持直接拖入 .txt/.json/.mid；右键可新建文件夹"/>
 
                     <!-- Filter Pills: All / Favorites / Custom -->
-                    <UniformGrid Grid.Row="2" Columns="3" Margin="0,0,0,7">
+                    <UniformGrid Grid.Row="2" Columns="3" Margin="0,0,0,5">
                         <Button x:Name="BtnFilterAll" Content="全部" Tag="ALL" Style="{StaticResource PrimaryButtonStyle}" Padding="4,3" FontSize="11" Margin="0,0,3,0" Click="BtnFilter_Click"/>
                         <Button x:Name="BtnFilterFav" Content="★ 收藏" Tag="FAV" Style="{StaticResource ModernButtonStyle}" Padding="4,3" FontSize="11" Margin="2,0,2,0" Click="BtnFilter_Click"/>
                         <Button x:Name="BtnFilterCustom" Content="自定义" Tag="CUSTOM" Style="{StaticResource ModernButtonStyle}" Padding="4,3" FontSize="11" Margin="3,0,0,0" Click="BtnFilter_Click"/>
                     </UniformGrid>
 
-                    <ListBox x:Name="LstSongs" Grid.Row="3"
+                    <!-- Custom Folder Pills Strip (shown when user creates folders) -->
+                    <WrapPanel x:Name="FolderChipsPanel" Grid.Row="3" Margin="0,0,0,5" Visibility="Collapsed"/>
+
+                    <ListBox x:Name="LstSongs" Grid.Row="4"
                              Background="#0C111A" BorderBrush="#1F2B3E" BorderThickness="1"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             PreviewMouseRightButtonDown="LstSongs_PreviewMouseRightButtonDown"
                              SelectionChanged="LstSongs_SelectionChanged">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
@@ -196,7 +214,7 @@
                                     </Grid>
                                     <Grid Grid.Row="1" Margin="0,4,0,0">
                                         <Border Background="#1B283C" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left">
-                                            <TextBlock Text="{Binding Category}" Foreground="#38BDF8" FontSize="10" FontFamily="Microsoft YaHei UI"/>
+                                            <TextBlock Text="{Binding BadgeText}" Foreground="#38BDF8" FontSize="10" FontFamily="Microsoft YaHei UI"/>
                                         </Border>
                                         <TextBlock Text="{Binding Bpm, StringFormat={}{0} BPM}" Foreground="#8A9BB5" FontSize="10.5" FontFamily="Consolas, Microsoft YaHei UI" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                     </Grid>
@@ -205,13 +223,13 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <!-- Drag-Drop Hint Strip -->
-                    <Border Grid.Row="4" Background="#0D1420" BorderBrush="#24334B" BorderThickness="1" CornerRadius="6" Padding="7,4" Margin="0,7,0,0">
-                        <TextBlock Text="📥 支持直接拖入 .txt / .json / .mid 曲谱" Foreground="#64748B" FontSize="10.5" HorizontalAlignment="Center" FontFamily="Microsoft YaHei UI"/>
+                    <!-- Drag-Drop & Folder Hint Strip -->
+                    <Border Grid.Row="5" Background="#0D1420" BorderBrush="#24334B" BorderThickness="1" CornerRadius="6" Padding="7,4" Margin="0,6,0,0">
+                        <TextBlock Text="📥 支持拖入曲谱 · 右键可新建文件夹归类" Foreground="#64748B" FontSize="10.5" HorizontalAlignment="Center" FontFamily="Microsoft YaHei UI"/>
                     </Border>
 
                     <!-- Library Action Buttons -->
-                    <Grid Grid.Row="5" Margin="0,7,0,0">
+                    <Grid Grid.Row="6" Margin="0,7,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="6"/>
@@ -239,7 +257,7 @@
 
             <!-- RIGHT WORKSPACE: TABS -->
             <Border Grid.Column="2" Background="#111722" BorderBrush="#222E42" BorderThickness="1" CornerRadius="12" Padding="15,8,15,12">
-                <TabControl Background="Transparent" BorderThickness="0">
+                <TabControl x:Name="MainTabControl" Background="Transparent" BorderThickness="0">
                     <!-- ==================== TAB 1: SCORE STUDIO ==================== -->
                     <TabItem Header="曲谱编辑与演奏">
                         <Grid Margin="0,8,0,0">
@@ -308,45 +326,82 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Row 1: Quick Jianpu Composer Bar -->
-                            <Border Grid.Row="1" Background="#131924" BorderBrush="#243044" BorderThickness="1" CornerRadius="7" Padding="8,6" Margin="0,0,0,8">
-                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="快捷录入:" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <!-- Row 1: 3-Row Octave Quick Composer Bar + Auto-Convert -->
+                            <Border Grid.Row="1" Background="#131924" BorderBrush="#243044" BorderThickness="1" CornerRadius="7" Padding="8,6" Margin="0,0,0,7">
+                                <StackPanel>
+                                    <!-- Controls & Symbols Row -->
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,5">
+                                        <CheckBox x:Name="ChkInsertSharp" Content="半音 #" Margin="0,0,8,0"/>
+                                        <ComboBox x:Name="CmbInsertBeat" Width="88" SelectedIndex="2" Margin="0,0,6,0" ToolTip="选择录入时值">
+                                            <ComboBoxItem Content="1/4拍 (//)"/>
+                                            <ComboBoxItem Content="半拍 (/)"/>
+                                            <ComboBoxItem Content="1拍"/>
+                                            <ComboBoxItem Content="1.5拍 (=)"/>
+                                            <ComboBoxItem Content="2拍 (-)"/>
+                                        </ComboBox>
+                                        <Button Content="[连音]" Tag="BRACKET" Style="{StaticResource ModernButtonStyle}" Padding="6,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickSymbol_Click" ToolTip="插入半拍连音括号 [...]"/>
+                                        <Button Content="(和音)" Tag="CHORD" Style="{StaticResource ModernButtonStyle}" Background="#1E293B" BorderBrush="#38BDF8" Padding="6,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickSymbol_Click" ToolTip="插入和音括号 (...)；选中多个音符后点击可直接包成和音并实时试听！"/>
+                                        <Button Content="- 延音" Tag="-" Style="{StaticResource ModernButtonStyle}" Padding="6,2.5" FontSize="11.5" Margin="0,0,6,0" Click="BtnQuickSymbol_Click" ToolTip="延长前一个音符 1 拍"/>
+                                        <Border Width="1" Height="16" Background="#2A3A52" Margin="0,0,6,0"/>
+                                        <Button Content="-8度" Tag="-12" Style="{StaticResource ModernButtonStyle}" Padding="6,2.5" FontSize="11.5" Margin="0,0,2,0" Click="BtnTranspose_Click" ToolTip="整首降 1 个八度"/>
+                                        <Button Content="+8度" Tag="12" Style="{StaticResource ModernButtonStyle}" Padding="6,2.5" FontSize="11.5" Margin="0,0,2,0" Click="BtnTranspose_Click" ToolTip="整首升 1 个八度"/>
+                                        <Button Content="-半" Tag="-1" Style="{StaticResource ModernButtonStyle}" Padding="5,2.5" FontSize="11.5" Margin="0,0,2,0" Click="BtnTranspose_Click" ToolTip="整首降 1 个半音"/>
+                                        <Button Content="+半" Tag="1" Style="{StaticResource ModernButtonStyle}" Padding="5,2.5" FontSize="11.5" Margin="0,0,6,0" Click="BtnTranspose_Click" ToolTip="整首升 1 个半音"/>
+                                        <Button Content="⚡ 自动转格式" Style="{StaticResource PrimaryButtonStyle}" Padding="9,2.5" FontSize="11.5" Click="BtnQuickAutoConvert_Click" ToolTip="将粘贴进来的紧凑网谱(如 32211517̣1)、21键字母谱(Q-U/A-J/Z-M)、音名谱(C4 D4)或带歌词曲谱，一键自动转换为韵律笛手标准格式！"/>
+                                    </WrapPanel>
 
-                                    <ComboBox x:Name="CmbInsertOctave" Width="88" SelectedIndex="1" Margin="0,0,6,0" ToolTip="选择录入音区">
-                                        <ComboBoxItem Content="低音 (-)"/>
-                                        <ComboBoxItem Content="中音"/>
-                                        <ComboBoxItem Content="高音 (+)"/>
-                                        <ComboBoxItem Content="倍高 (++)"/>
-                                    </ComboBox>
+                                    <!-- 3-Row Octave Pads: High / Mid / Low -->
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="38"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
 
-                                    <CheckBox x:Name="ChkInsertSharp" Content="半音 #" Margin="0,0,8,0"/>
+                                        <!-- High Octave Row -->
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="高音" Foreground="#FCD34D" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Row="0" Grid.Column="1" Columns="8" Margin="0,0,0,3">
+                                            <Button Content="1̇ (+1)" Tag="+1" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="2̇ (+2)" Tag="+2" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="3̇ (+3)" Tag="+3" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="4̇ (+4)" Tag="+4" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="5̇ (+5)" Tag="+5" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="6̇ (+6)" Tag="+6" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="7̇ (+7)" Tag="+7" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="1̈ (++)" Tag="++1" Style="{StaticResource HighNotePadStyle}" Padding="0,2.5" FontSize="11.5" Click="BtnQuickNote_Click" ToolTip="倍高音 1 (左键+逗号)"/>
+                                        </UniformGrid>
 
-                                    <ComboBox x:Name="CmbInsertBeat" Width="92" SelectedIndex="2" Margin="0,0,8,0" ToolTip="选择录入时值">
-                                        <ComboBoxItem Content="1/4拍 (//)"/>
-                                        <ComboBoxItem Content="半拍 (/)"/>
-                                        <ComboBoxItem Content="1拍"/>
-                                        <ComboBoxItem Content="1.5拍 (=)"/>
-                                        <ComboBoxItem Content="2拍 (-)"/>
-                                    </ComboBox>
+                                        <!-- Mid Octave Row -->
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="中音" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Row="1" Grid.Column="1" Columns="8" Margin="0,0,0,3">
+                                            <Button Content="1" Tag="1" Style="{StaticResource MidNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="2" Tag="2" Style="{StaticResource MidNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="3" Tag="3" Style="{StaticResource MidNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="4" Tag="4" Style="{StaticResource MidNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="5" Tag="5" Style="{StaticResource MidNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="6" Tag="6" Style="{StaticResource MidNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="7" Tag="7" Style="{StaticResource MidNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="0 休止" Tag="0" Style="{StaticResource ModernButtonStyle}" Padding="0,2.5" FontSize="11.5" Click="BtnQuickNote_Click"/>
+                                        </UniformGrid>
 
-                                    <Button Content="1" Tag="1" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="2" Tag="2" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="3" Tag="3" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="4" Tag="4" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="5" Tag="5" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="6" Tag="6" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="7" Tag="7" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="0 休止" Tag="0" Style="{StaticResource ModernButtonStyle}" Padding="8,3" Margin="0,0,6,0" Click="BtnQuickNote_Click"/>
-                                    <Button Content="[连音]" Tag="BRACKET" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnQuickSymbol_Click" ToolTip="插入半拍连音括号 [...]"/>
-                                    <Button Content="(和音)" Tag="CHORD" Style="{StaticResource ModernButtonStyle}" Background="#1E293B" BorderBrush="#38BDF8" Padding="7,3" Margin="0,0,3,0" Click="BtnQuickSymbol_Click" ToolTip="插入和音括号 (...)；选中多个音符后点击可直接包成和音并实时试听！支持 (1 3 5)、(135)、（1 3 5）"/>
-                                    <Button Content="- 延音" Tag="-" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,8,0" Click="BtnQuickSymbol_Click" ToolTip="延长前一个音符 1 拍"/>
-                                    <Border Width="1" Height="18" Background="#2A3A52" Margin="0,0,8,0"/>
-                                    <Button Content="-8度" Tag="-12" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnTranspose_Click" ToolTip="整首曲谱一键降 1 个八度（钢琴高音谱改笛子神器）"/>
-                                    <Button Content="+8度" Tag="12" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnTranspose_Click" ToolTip="整首曲谱一键升 1 个八度"/>
-                                    <Button Content="-半音" Tag="-1" Style="{StaticResource ModernButtonStyle}" Padding="6,3" Margin="0,0,3,0" Click="BtnTranspose_Click" ToolTip="整首降 1 个半音移调"/>
-                                    <Button Content="+半音" Tag="1" Style="{StaticResource ModernButtonStyle}" Padding="6,3" Click="BtnTranspose_Click" ToolTip="整首升 1 个半音移调"/>
-                                </WrapPanel>
+                                        <!-- Low Octave Row -->
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="低音" Foreground="#7DD3FC" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Row="2" Grid.Column="1" Columns="8">
+                                            <Button Content="1̣ (-1)" Tag="-1" Style="{StaticResource LowNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="2̣ (-2)" Tag="-2" Style="{StaticResource LowNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="3̣ (-3)" Tag="-3" Style="{StaticResource LowNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="4̣ (-4)" Tag="-4" Style="{StaticResource LowNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="5̣ (-5)" Tag="-5" Style="{StaticResource LowNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="6̣ (-6)" Tag="-6" Style="{StaticResource LowNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="7̣ (-7)" Tag="-7" Style="{StaticResource LowNotePadStyle}" Padding="0,2.5" FontSize="11.5" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
+                                            <Button Content="⌫ 删音" Tag="BACKSPACE" Style="{StaticResource ModernButtonStyle}" Padding="0,2.5" FontSize="11.5" Click="BtnQuickSymbol_Click" ToolTip="删除光标前最后一个音符"/>
+                                        </UniformGrid>
+                                    </Grid>
+                                </StackPanel>
                             </Border>
 
                             <!-- Row 2: Song Note hint -->
@@ -574,6 +629,190 @@
                                 </Border>
                             </StackPanel>
                         </ScrollViewer>
+                    </TabItem>
+
+                    <!-- ==================== TAB 4: DEDICATED SCORE COMPOSER STUDIO ==================== -->
+                    <TabItem Header="写谱工坊">
+                        <Grid Margin="0,8,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Row 0: Draft Meta & Save Bar -->
+                            <Border Grid.Row="0" Background="#1B2331" BorderBrush="#2A374C" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="62"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="125"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="新曲名" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBox x:Name="TxtStudioTitle" Grid.Column="1" Style="{StaticResource DarkTextBoxStyle}" Text="我的新曲谱" Margin="0,0,10,0"/>
+
+                                    <TextBlock Grid.Column="2" Text="BPM" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox x:Name="TxtStudioBpm" Grid.Column="3" Style="{StaticResource DarkTextBoxStyle}" Text="88" Margin="0,0,10,0"/>
+
+                                    <TextBlock Grid.Column="4" Text="文件夹" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <ComboBox x:Name="CmbStudioFolder" Grid.Column="5" Margin="0,0,4,0" ToolTip="选择保存到哪个自定义文件夹"/>
+                                    <Button Grid.Column="6" Content="+" Style="{StaticResource ModernButtonStyle}" Padding="7,4" Margin="0,0,8,0" Click="MenuNewFolder_Click" ToolTip="快速新建自定义文件夹"/>
+
+                                    <Button Grid.Column="7" Content="♪ 试听标准谱" Style="{StaticResource PrimaryButtonStyle}" Padding="10,5" Margin="0,0,6,0" Click="BtnStudioPreview_Click" ToolTip="直接用笛声试听右侧转换后的标准谱"/>
+                                    <Button Grid.Column="8" Content="💾 保存到曲谱库" Style="{StaticResource SuccessButtonStyle}" Padding="11,5" Click="BtnStudioSaveToLibrary_Click" ToolTip="保存为新曲谱并自动切换到演奏页"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Row 1: Beginner 3-Row Full-Range Pad (High / Mid / Low) -->
+                            <Border Grid.Row="1" Background="#131924" BorderBrush="#243044" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                                        <TextBlock Text="新手点谱:" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <ComboBox x:Name="CmbStudioBeat" Width="90" SelectedIndex="2" Margin="0,0,8,0" ToolTip="点击音符键时的默认拍长">
+                                            <ComboBoxItem Content="1/4拍 (//)"/>
+                                            <ComboBoxItem Content="半拍 (/)"/>
+                                            <ComboBoxItem Content="1拍"/>
+                                            <ComboBoxItem Content="1.5拍 (=)"/>
+                                            <ComboBoxItem Content="2拍 (-)"/>
+                                        </ComboBox>
+                                        <CheckBox x:Name="ChkStudioSharp" Content="半音 #" Margin="0,0,10,0"/>
+                                        <CheckBox x:Name="ChkStudioChordMode" Content="和音录入模式 (连点组和弦)" Foreground="#FCD34D" Margin="0,0,10,0" Checked="ChkStudioChordMode_Changed" Unchecked="ChkStudioChordMode_Changed" ToolTip="勾选后，连续点击多个音符会自动放入同一个 (和音) 括号中；取消勾选自动闭合和音"/>
+                                        <Button Content="[连音]" Tag="BRACKET" Style="{StaticResource ModernButtonStyle}" Padding="7,3" FontSize="11.5" Margin="0,0,3,0" Click="BtnStudioSymbol_Click"/>
+                                        <Button Content="(和音)" Tag="CHORD" Style="{StaticResource ModernButtonStyle}" Background="#1E293B" BorderBrush="#38BDF8" Padding="7,3" FontSize="11.5" Margin="0,0,3,0" Click="BtnStudioSymbol_Click"/>
+                                        <Button Content="- 延音" Tag="-" Style="{StaticResource ModernButtonStyle}" Padding="7,3" FontSize="11.5" Margin="0,0,3,0" Click="BtnStudioSymbol_Click"/>
+                                        <Button Content="| 小节" Tag="|" Style="{StaticResource ModernButtonStyle}" Padding="7,3" FontSize="11.5" Margin="0,0,3,0" Click="BtnStudioSymbol_Click"/>
+                                        <Button Content="↵ 换行" Tag="NEWLINE" Style="{StaticResource ModernButtonStyle}" Padding="7,3" FontSize="11.5" Margin="0,0,3,0" Click="BtnStudioSymbol_Click"/>
+                                        <Button Content="清空草稿" Tag="CLEAR" Style="{StaticResource DangerButtonStyle}" Padding="7,3" FontSize="11.5" Click="BtnStudioSymbol_Click"/>
+                                    </WrapPanel>
+
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="46"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="高音 +" Foreground="#FCD34D" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Row="0" Grid.Column="1" Columns="8" Margin="0,0,0,4">
+                                            <Button Content="1̇ (+1)" Tag="+1" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="2̇ (+2)" Tag="+2" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="3̇ (+3)" Tag="+3" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="4̇ (+4)" Tag="+4" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="5̇ (+5)" Tag="+5" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="6̇ (+6)" Tag="+6" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="7̇ (+7)" Tag="+7" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="1̈ (++)" Tag="++1" Style="{StaticResource HighNotePadStyle}" Padding="0,5" FontSize="12.5" Click="BtnStudioNote_Click"/>
+                                        </UniformGrid>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="中音" Foreground="#E2E8F0" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Row="1" Grid.Column="1" Columns="8" Margin="0,0,0,4">
+                                            <Button Content="1" Tag="1" Style="{StaticResource MidNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="2" Tag="2" Style="{StaticResource MidNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="3" Tag="3" Style="{StaticResource MidNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="4" Tag="4" Style="{StaticResource MidNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="5" Tag="5" Style="{StaticResource MidNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="6" Tag="6" Style="{StaticResource MidNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="7" Tag="7" Style="{StaticResource MidNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="0 休止" Tag="0" Style="{StaticResource ModernButtonStyle}" Padding="0,5" FontSize="12" Click="BtnStudioNote_Click"/>
+                                        </UniformGrid>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="低音 -" Foreground="#7DD3FC" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Row="2" Grid.Column="1" Columns="8">
+                                            <Button Content="1̣ (-1)" Tag="-1" Style="{StaticResource LowNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="2̣ (-2)" Tag="-2" Style="{StaticResource LowNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="3̣ (-3)" Tag="-3" Style="{StaticResource LowNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="4̣ (-4)" Tag="-4" Style="{StaticResource LowNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="5̣ (-5)" Tag="-5" Style="{StaticResource LowNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="6̣ (-6)" Tag="-6" Style="{StaticResource LowNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="7̣ (-7)" Tag="-7" Style="{StaticResource LowNotePadStyle}" Padding="0,5" FontSize="12.5" Margin="0,0,4,0" Click="BtnStudioNote_Click"/>
+                                            <Button Content="⌫ 删上音" Tag="BACKSPACE" Style="{StaticResource ModernButtonStyle}" Padding="0,5" FontSize="12" Click="BtnStudioSymbol_Click"/>
+                                        </UniformGrid>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Row 2: Dual-Pane Raw Input -> Auto-Convert -> Standard Score -->
+                            <Grid Grid.Row="2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Left Pane: Raw / Beginner Paste & Point-and-Click Box -->
+                                <Grid Grid.Column="0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="① 原始录谱 / 网谱粘贴区（直接贴 32211517̣1、21键字母谱、C4音名谱）" Foreground="#94A3B8" FontSize="11.5" Margin="2,0,0,5" TextTrimming="CharacterEllipsis"/>
+                                    <TextBox x:Name="TxtStudioRaw" Grid.Row="1"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             FontFamily="Consolas, Microsoft YaHei UI"
+                                             FontSize="13.5"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto"
+                                             Padding="10,8"
+                                             Text="Call of Silence&#x0a;32211517̣1   32215̣3231&#x0a;3221155521   6̣122123221"/>
+                                    <Grid Grid.Row="2" Margin="0,7,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="CmbConvertMode" Grid.Column="0" Width="138" SelectedIndex="0" Margin="0,0,8,0" ToolTip="一般选「智能自动识别」即可">
+                                            <ComboBoxItem Tag="AUTO" Content="智能自动识别"/>
+                                            <ComboBoxItem Tag="JIANPU" Content="紧凑数字简谱"/>
+                                            <ComboBoxItem Tag="KEYS21" Content="21键字母(Q-U/A-J/Z-M)"/>
+                                            <ComboBoxItem Tag="PITCH" Content="音名/唱名(C4/Do)"/>
+                                        </ComboBox>
+                                        <Button Grid.Column="1" Content="⚡ 一键自动转成韵律笛手格式 ➔" Style="{StaticResource PrimaryButtonStyle}" Padding="10,6" FontWeight="Bold" Click="BtnStudioConvert_Click"/>
+                                    </Grid>
+                                </Grid>
+
+                                <!-- Right Pane: Converted Standard 韵律笛手 Score (Veterans can edit directly!) -->
+                                <Grid Grid.Column="2">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <Grid Grid.Row="0" Margin="2,0,0,5">
+                                        <TextBlock Text="② 韵律笛手标准谱（老手可直接手改 / 转换后自动生成）" Foreground="#34D399" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="-8度" Tag="-12" Style="{StaticResource ModernButtonStyle}" Padding="6,1.5" FontSize="10.5" Margin="0,0,3,0" Click="BtnStudioTranspose_Click"/>
+                                            <Button Content="+8度" Tag="12" Style="{StaticResource ModernButtonStyle}" Padding="6,1.5" FontSize="10.5" Click="BtnStudioTranspose_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBox x:Name="TxtStudioStandard" Grid.Row="1"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             FontFamily="Consolas, Microsoft YaHei UI"
+                                             FontSize="13.5"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto"
+                                             Padding="10,8"
+                                             TextChanged="TxtStudioStandard_TextChanged"/>
+                                    <TextBlock x:Name="TxtStudioStatus" Grid.Row="2" Text="提示：粘贴网谱或点上方高/中/低音键录谱，再点「⚡ 一键自动转成韵律笛手格式」" Foreground="#94A3B8" FontSize="11.5" Margin="2,8,0,0" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            </Grid>
+
+                            <!-- Row 3: Quick Guide Footer -->
+                            <TextBlock Grid.Row="3" Text="新手：直接点高/中/低音键或粘贴网谱 → 点「自动转格式」→ 试听 → 保存入库 ｜ 老手：直接在右侧标准谱手写并支持 (1 3 5) 和音与 [连音]" Foreground="#64748B" FontSize="11" Margin="2,6,0,0"/>
+                        </Grid>
                     </TabItem>
                 </TabControl>
             </Border>

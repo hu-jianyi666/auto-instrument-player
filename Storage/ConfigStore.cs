@@ -152,6 +152,16 @@ namespace AutoInstrumentPlayer.Storage
                     config.SelectedSongId = config.Songs[0].Id;
                 }
 
+                if (config.Folders == null) config.Folders = new List<string>();
+                for (int i = 0; i < config.Songs.Count; i++)
+                {
+                    string f = config.Songs[i].Folder;
+                    if (!string.IsNullOrWhiteSpace(f) && !config.Folders.Contains(f))
+                    {
+                        config.Folders.Add(f);
+                    }
+                }
+
                 bool healed = RepairCorruptedPresets(config);
                 bool synced = EnsureNewBuiltinPresets(config);
                 bool deduped = DeduplicateSongs(config);

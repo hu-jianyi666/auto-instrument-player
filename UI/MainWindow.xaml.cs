@@ -35,6 +35,8 @@ namespace AutoInstrumentPlayer.UI
         private bool _isLoadingUi = true;
         private bool _isSeekingDeck = false;
         private string _activeFilter = "ALL";
+        private readonly List<NotePitch> _studioChordBuffer = new List<NotePitch>();
+        private readonly List<string> _studioChordTokens = new List<string>();
         private List<SongEntry> _displayedSongs = new List<SongEntry>();
         private bool _manualPreviewLeft = false;
         private bool _manualPreviewMiddle = false;
@@ -598,10 +600,16 @@ namespace AutoInstrumentPlayer.UI
                 SongEntry song = _config.Songs[i];
                 if (_activeFilter == "FAV" && !song.IsFavorite) continue;
                 if (_activeFilter == "CUSTOM" && song.Id != null && song.Id.StartsWith("preset-")) continue;
+                if (_activeFilter != null && _activeFilter.StartsWith("FOLDER:"))
+                {
+                    string targetFolder = _activeFilter.Substring(7);
+                    if (!string.Equals(song.Folder ?? "", targetFolder, StringComparison.Ordinal)) continue;
+                }
 
                 if (string.IsNullOrEmpty(query) ||
                     (song.Name != null && song.Name.ToLowerInvariant().Contains(query)) ||
-                    (song.Category != null && song.Category.ToLowerInvariant().Contains(query)))
+                    (song.Category != null && song.Category.ToLowerInvariant().Contains(query)) ||
+                    (song.Folder != null && song.Folder.ToLowerInvariant().Contains(query)))
                 {
                     filtered.Add(song);
                 }
@@ -643,6 +651,8 @@ namespace AutoInstrumentPlayer.UI
                 LstSongs.SelectedItem = toSelect;
                 LoadSongIntoEditor(toSelect);
                 SyncHudSongSelection();
+                RefreshFolderChips();
+                RefreshStudioFolderCombo();
             }
             finally
             {
@@ -1008,23 +1018,58 @@ namespace AutoInstrumentPlayer.UI
 
         // ==================== QUICK NOTE COMPOSER ====================
 
+        private static string BuildTokenWithSharp(string rawTag, bool sharpOn)
+        {
+            if (string.IsNullOrEmpty(rawTag) || rawTag == "0") return "0";
+            if (!sharpOn || rawTag.StartsWith("++")) return rawTag;
+
+            // Insert '#' right before the final digit: "+1" -> "+#1", "-5" -> "-#5", "4" -> "#4"
+            int lastIdx = rawTag.Length - 1;
+            return rawTag.Substring(0, lastIdx) + "#" + rawTag.Substring(lastIdx);
+        }
+
+        private static string GetBeatSuffixByIndex(int selectedIndex)
+        {
+            if (selectedIndex == 0) return "//";
+            if (selectedIndex == 1) return "/";
+            if (selectedIndex == 3) return "=";
+            if (selectedIndex == 4) return "-";
+            return "";
+        }
+
+        private static void DeletePreviousTokenAtCaret(TextBox box)
+        {
+            if (box == null) return;
+            string txt = box.Text ?? "";
+            int caret = Math.Min(box.CaretIndex, txt.Length);
+            if (caret <= 0) return;
+
+            int end = caret;
+            while (end > 0 && (txt[end - 1] == ' ' || txt[end - 1] == '\t')) end--;
+            if (end <= 0)
+            {
+                box.Text = txt.Remove(0, caret);
+                box.CaretIndex = 0;
+                box.Focus();
+                return;
+            }
+
+            int start = end;
+            while (start > 0 && !char.IsWhiteSpace(txt[start - 1])) start--;
+            box.Text = txt.Remove(start, caret - start);
+            box.CaretIndex = start;
+            box.Focus();
+        }
+
         private void BtnQuickNote_Click(object sender, RoutedEventArgs e)
         {
             Button btn = sender as Button;
             if (btn == null || btn.Tag == null) return;
-            string deg = btn.Tag.ToString();
+            string rawTag = btn.Tag.ToString();
 
-            string token = deg;
-            if (deg != "0")
+            string token = BuildTokenWithSharp(rawTag, ChkInsertSharp.IsChecked == true);
+            if (token != "0")
             {
-                string octPrefix = "";
-                if (CmbInsertOctave.SelectedIndex == 0) octPrefix = "-";
-                else if (CmbInsertOctave.SelectedIndex == 2) octPrefix = "+";
-                else if (CmbInsertOctave.SelectedIndex == 3) octPrefix = "++";
-
-                string sharp = (ChkInsertSharp.IsChecked == true) ? "#" : "";
-                token = octPrefix + sharp + deg;
-
                 NotePitch previewPitch;
                 string warn;
                 if (ScoreParser.TryParseSingleNotePitch(token, out previewPitch, out warn))
@@ -1034,16 +1079,37 @@ namespace AutoInstrumentPlayer.UI
             }
 
             bool insideChord = IsCaretInsideChord(TxtScoreEditor.Text ?? "", TxtScoreEditor.CaretIndex);
-            string beatSuffix = "";
-            if (!insideChord)
+            string beatSuffix = insideChord ? "" : GetBeatSuffixByIndex(CmbInsertBeat.SelectedIndex);
+            InsertTextAtCaret(token + beatSuffix + " ");
+        }
+
+        private void BtnQuickAutoConvert_Click(object sender, RoutedEventArgs e)
+        {
+            string raw = TxtScoreEditor.Text ?? "";
+            if (string.IsNullOrWhiteSpace(raw))
             {
-                if (CmbInsertBeat.SelectedIndex == 0) beatSuffix = "//";
-                else if (CmbInsertBeat.SelectedIndex == 1) beatSuffix = "/";
-                else if (CmbInsertBeat.SelectedIndex == 3) beatSuffix = "=";
-                else if (CmbInsertBeat.SelectedIndex == 4) beatSuffix = "-";
+                MessageBox.Show("曲谱编辑区为空，请先粘贴或录入原始曲谱后再点击自动转格式。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
             }
 
-            InsertTextAtCaret(token + beatSuffix + " ");
+            int bpm = 88;
+            int.TryParse((TxtBpm.Text ?? "").Trim(), out bpm);
+            if (bpm < 20 || bpm > 360) bpm = 88;
+
+            ScoreConversionResult conv = ScoreConverter.AutoConvert(raw, "AUTO", bpm);
+            if (string.IsNullOrWhiteSpace(conv.ConvertedText))
+            {
+                MessageBox.Show("未能从当前文本中识别出有效音符，请检查内容是否为简谱、21键字母谱或音名谱。", "转换提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            TxtScoreEditor.Text = conv.ConvertedText;
+            SaveCurrentSongEdits();
+            ReparseEditorScore();
+            ConfigStore.Save(_config);
+
+            TxtPlaybackBanner.Text = "⚡ 已自动转格式：" + conv.Summary;
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
         }
 
         private static bool IsCaretInsideChord(string text, int caret)
@@ -1125,6 +1191,10 @@ namespace AutoInstrumentPlayer.UI
                     TxtScoreEditor.Focus();
                 }
             }
+            else if (tag == "BACKSPACE")
+            {
+                DeletePreviousTokenAtCaret(TxtScoreEditor);
+            }
             else
             {
                 InsertTextAtCaret(tag + " ");
@@ -1179,14 +1249,727 @@ namespace AutoInstrumentPlayer.UI
             Button btn = sender as Button;
             if (btn == null || btn.Tag == null) return;
             _activeFilter = btn.Tag.ToString();
+            UpdateMainFilterPillStyles();
+            RefreshSongList(_selectedSong != null ? _selectedSong.Id : "");
+        }
 
+        private void UpdateMainFilterPillStyles()
+        {
             Style primary = (Style)FindResource("PrimaryButtonStyle");
             Style normal = (Style)FindResource("ModernButtonStyle");
             BtnFilterAll.Style = (_activeFilter == "ALL") ? primary : normal;
             BtnFilterFav.Style = (_activeFilter == "FAV") ? primary : normal;
             BtnFilterCustom.Style = (_activeFilter == "CUSTOM") ? primary : normal;
+        }
 
+        // ==================== CUSTOM FOLDERS & RIGHT-CLICK MENU ====================
+
+        private void RefreshFolderChips()
+        {
+            if (FolderChipsPanel == null || _config == null) return;
+            FolderChipsPanel.Children.Clear();
+
+            if (_config.Folders == null || _config.Folders.Count == 0)
+            {
+                FolderChipsPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            FolderChipsPanel.Visibility = Visibility.Visible;
+            Style primary = (Style)FindResource("PrimaryButtonStyle");
+            Style normal = (Style)FindResource("ModernButtonStyle");
+
+            for (int i = 0; i < _config.Folders.Count; i++)
+            {
+                string folderName = _config.Folders[i];
+                int count = 0;
+                for (int s = 0; s < _config.Songs.Count; s++)
+                {
+                    if (string.Equals(_config.Songs[s].Folder ?? "", folderName, StringComparison.Ordinal)) count++;
+                }
+
+                Button chip = new Button();
+                chip.Content = string.Format("📁 {0} ({1})", folderName, count);
+                chip.Tag = folderName;
+                chip.FontSize = 10.5;
+                chip.Padding = new Thickness(7, 2.5, 7, 2.5);
+                chip.Margin = new Thickness(0, 0, 4, 4);
+                chip.Style = (_activeFilter == "FOLDER:" + folderName) ? primary : normal;
+                chip.ToolTip = "点击只看该文件夹内的曲谱（悬浮条同步）；右键可重命名或删除文件夹";
+                chip.Click += delegate (object sObj, RoutedEventArgs ev)
+                {
+                    string fn = ((Button)sObj).Tag.ToString();
+                    _activeFilter = "FOLDER:" + fn;
+                    UpdateMainFilterPillStyles();
+                    RefreshSongList(_selectedSong != null ? _selectedSong.Id : "");
+                };
+
+                ContextMenu chipMenu = new ContextMenu();
+                MenuItem miRename = new MenuItem();
+                miRename.Header = "✏ 重命名文件夹...";
+                miRename.Click += delegate { RenameFolderInteractive(folderName); };
+                chipMenu.Items.Add(miRename);
+
+                MenuItem miDel = new MenuItem();
+                miDel.Header = "🗑 删除文件夹（保留曲谱）";
+                miDel.Click += delegate { DeleteFolderInteractive(folderName); };
+                chipMenu.Items.Add(miDel);
+
+                chip.ContextMenu = chipMenu;
+                FolderChipsPanel.Children.Add(chip);
+            }
+        }
+
+        private void RefreshStudioFolderCombo()
+        {
+            if (CmbStudioFolder == null || _config == null) return;
+            string prevSel = CmbStudioFolder.SelectedItem as string;
+            CmbStudioFolder.Items.Clear();
+            CmbStudioFolder.Items.Add("（默认未分类）");
+            if (_config.Folders != null)
+            {
+                for (int i = 0; i < _config.Folders.Count; i++)
+                {
+                    CmbStudioFolder.Items.Add(_config.Folders[i]);
+                }
+            }
+            if (!string.IsNullOrEmpty(prevSel) && CmbStudioFolder.Items.Contains(prevSel))
+            {
+                CmbStudioFolder.SelectedItem = prevSel;
+            }
+            else if (_activeFilter != null && _activeFilter.StartsWith("FOLDER:") && CmbStudioFolder.Items.Contains(_activeFilter.Substring(7)))
+            {
+                CmbStudioFolder.SelectedItem = _activeFilter.Substring(7);
+            }
+            else
+            {
+                CmbStudioFolder.SelectedIndex = 0;
+            }
+        }
+
+        private void LstSongs_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            DependencyObject dep = e.OriginalSource as DependencyObject;
+            while (dep != null && !(dep is ListBoxItem))
+            {
+                dep = VisualTreeHelper.GetParent(dep);
+            }
+            ListBoxItem item = dep as ListBoxItem;
+            if (item != null)
+            {
+                item.IsSelected = true;
+            }
+        }
+
+        private void LibraryContextMenu_Opening(object sender, ContextMenuEventArgs e)
+        {
+            if (_config == null || MenuMoveToFolder == null) return;
+
+            MenuMoveToFolder.Items.Clear();
+            bool hasSong = (_selectedSong != null);
+            MenuMoveToFolder.IsEnabled = hasSong;
+            MenuToggleFav.IsEnabled = hasSong;
+            MenuDeleteSong.IsEnabled = hasSong;
+
+            if (hasSong)
+            {
+                MenuToggleFav.Header = _selectedSong.IsFavorite ? "☆ 取消收藏" : "⭐ 收藏置顶";
+
+                if (_config.Folders != null)
+                {
+                    for (int i = 0; i < _config.Folders.Count; i++)
+                    {
+                        string folderName = _config.Folders[i];
+                        MenuItem item = new MenuItem();
+                        bool isCur = string.Equals(_selectedSong.Folder ?? "", folderName, StringComparison.Ordinal);
+                        item.Header = (isCur ? "✓ 📁 " : "📁 ") + folderName;
+                        item.Click += delegate { AssignSongToFolder(_selectedSong, folderName); };
+                        MenuMoveToFolder.Items.Add(item);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(_selectedSong.Folder))
+                {
+                    MenuItem removeItem = new MenuItem();
+                    removeItem.Header = "↩ 移出文件夹（恢复未分类）";
+                    removeItem.Click += delegate { AssignSongToFolder(_selectedSong, ""); };
+                    MenuMoveToFolder.Items.Add(removeItem);
+                }
+
+                MenuItem createAndMove = new MenuItem();
+                createAndMove.Header = "➕ 新建文件夹并移入...";
+                createAndMove.Click += delegate
+                {
+                    string name = CreateNewFolderInteractive();
+                    if (!string.IsNullOrEmpty(name) && _selectedSong != null)
+                    {
+                        AssignSongToFolder(_selectedSong, name);
+                    }
+                };
+                MenuMoveToFolder.Items.Add(createAndMove);
+            }
+
+            bool inFolderView = (_activeFilter != null && _activeFilter.StartsWith("FOLDER:"));
+            MenuRenameFolder.IsEnabled = inFolderView;
+            MenuDeleteFolder.IsEnabled = inFolderView;
+        }
+
+        private void MenuNewFolder_Click(object sender, RoutedEventArgs e)
+        {
+            string created = CreateNewFolderInteractive();
+            if (!string.IsNullOrEmpty(created))
+            {
+                RefreshFolderChips();
+                RefreshStudioFolderCombo();
+                if (CmbStudioFolder != null && CmbStudioFolder.Items.Contains(created))
+                {
+                    CmbStudioFolder.SelectedItem = created;
+                }
+                TxtPlaybackBanner.Text = string.Format("✓ 已新建文件夹「{0}」（右键任意曲谱即可移入该文件夹）", created);
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            }
+        }
+
+        private string CreateNewFolderInteractive()
+        {
+            string input = ShowDarkInputDialog("新建自定义文件夹", "请输入文件夹名称（例如：古风精选、自制谱、双人合奏）：", "");
+            if (string.IsNullOrWhiteSpace(input)) return null;
+            string name = input.Trim();
+            if (_config.Folders == null) _config.Folders = new List<string>();
+            if (_config.Folders.Contains(name))
+            {
+                MessageBox.Show(string.Format("文件夹「{0}」已经存在。", name), "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                return name;
+            }
+            _config.Folders.Add(name);
+            ConfigStore.Save(_config);
+            return name;
+        }
+
+        private void AssignSongToFolder(SongEntry song, string folderName)
+        {
+            if (song == null) return;
+            song.Folder = folderName ?? "";
+            if (!string.IsNullOrEmpty(song.Folder) && !_config.Folders.Contains(song.Folder))
+            {
+                _config.Folders.Add(song.Folder);
+            }
+            ConfigStore.Save(_config);
+            RefreshSongList(song.Id);
+
+            TxtPlaybackBanner.Text = string.IsNullOrEmpty(song.Folder)
+                ? string.Format("已将《{0}》移出文件夹", song.Name)
+                : string.Format("✓ 已将《{0}》归入文件夹「{1}」", song.Name, song.Folder);
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+        }
+
+        private void MenuRenameFolder_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeFilter != null && _activeFilter.StartsWith("FOLDER:"))
+            {
+                RenameFolderInteractive(_activeFilter.Substring(7));
+            }
+        }
+
+        private void RenameFolderInteractive(string oldName)
+        {
+            if (string.IsNullOrEmpty(oldName) || _config.Folders == null) return;
+            string newName = ShowDarkInputDialog("重命名文件夹", "请输入新的文件夹名称：", oldName);
+            if (string.IsNullOrWhiteSpace(newName)) return;
+            newName = newName.Trim();
+            if (newName == oldName) return;
+            if (_config.Folders.Contains(newName))
+            {
+                MessageBox.Show(string.Format("已存在同名文件夹「{0}」。", newName), "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            int idx = _config.Folders.IndexOf(oldName);
+            if (idx >= 0) _config.Folders[idx] = newName;
+            for (int i = 0; i < _config.Songs.Count; i++)
+            {
+                if (string.Equals(_config.Songs[i].Folder ?? "", oldName, StringComparison.Ordinal))
+                {
+                    _config.Songs[i].Folder = newName;
+                }
+            }
+            if (_activeFilter == "FOLDER:" + oldName) _activeFilter = "FOLDER:" + newName;
+            ConfigStore.Save(_config);
             RefreshSongList(_selectedSong != null ? _selectedSong.Id : "");
+        }
+
+        private void MenuDeleteFolder_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeFilter != null && _activeFilter.StartsWith("FOLDER:"))
+            {
+                DeleteFolderInteractive(_activeFilter.Substring(7));
+            }
+        }
+
+        private void DeleteFolderInteractive(string folderName)
+        {
+            if (string.IsNullOrEmpty(folderName) || _config.Folders == null) return;
+            MessageBoxResult r = MessageBox.Show(
+                string.Format("确定删除文件夹「{0}」吗？\n\n放心：文件夹内的所有曲谱都会完整保留在曲谱库中，不会被删除。", folderName),
+                "确认删除文件夹",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (r != MessageBoxResult.Yes) return;
+
+            _config.Folders.Remove(folderName);
+            for (int i = 0; i < _config.Songs.Count; i++)
+            {
+                if (string.Equals(_config.Songs[i].Folder ?? "", folderName, StringComparison.Ordinal))
+                {
+                    _config.Songs[i].Folder = "";
+                }
+            }
+            if (_activeFilter == "FOLDER:" + folderName)
+            {
+                _activeFilter = "ALL";
+                UpdateMainFilterPillStyles();
+            }
+            ConfigStore.Save(_config);
+            RefreshSongList(_selectedSong != null ? _selectedSong.Id : "");
+        }
+
+        private void MenuToggleFav_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedSong == null) return;
+            _selectedSong.IsFavorite = !_selectedSong.IsFavorite;
+            ConfigStore.Save(_config);
+            RefreshSongList(_selectedSong.Id);
+        }
+
+        private void MenuDeleteSong_Click(object sender, RoutedEventArgs e)
+        {
+            BtnDeleteSong_Click(sender, e);
+        }
+
+        private string ShowDarkInputDialog(string title, string prompt, string defaultValue)
+        {
+            Window dlg = new Window();
+            dlg.Title = title;
+            dlg.Width = 400;
+            dlg.Height = 185;
+            dlg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            dlg.Owner = this;
+            dlg.ResizeMode = ResizeMode.NoResize;
+            dlg.Background = new SolidColorBrush(Color.FromRgb(14, 20, 31));
+            dlg.Foreground = new SolidColorBrush(Color.FromRgb(241, 245, 249));
+            dlg.ShowInTaskbar = false;
+
+            Grid root = new Grid();
+            root.Margin = new Thickness(18, 14, 18, 14);
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            TextBlock lbl = new TextBlock();
+            lbl.Text = prompt;
+            lbl.Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+            lbl.FontFamily = new FontFamily("Microsoft YaHei UI");
+            lbl.FontSize = 12.5;
+            lbl.TextWrapping = TextWrapping.Wrap;
+            lbl.Margin = new Thickness(0, 0, 0, 10);
+            Grid.SetRow(lbl, 0);
+            root.Children.Add(lbl);
+
+            TextBox tb = new TextBox();
+            tb.Style = (Style)FindResource("DarkTextBoxStyle");
+            tb.Text = defaultValue ?? "";
+            tb.FontSize = 13.5;
+            tb.Padding = new Thickness(9, 6, 9, 6);
+            tb.SelectAll();
+            Grid.SetRow(tb, 1);
+            root.Children.Add(tb);
+
+            StackPanel btnRow = new StackPanel();
+            btnRow.Orientation = Orientation.Horizontal;
+            btnRow.HorizontalAlignment = HorizontalAlignment.Right;
+            btnRow.VerticalAlignment = VerticalAlignment.Bottom;
+            Grid.SetRow(btnRow, 2);
+
+            Button btnCancel = new Button();
+            btnCancel.Content = "取消";
+            btnCancel.Style = (Style)FindResource("ModernButtonStyle");
+            btnCancel.Padding = new Thickness(14, 5, 14, 5);
+            btnCancel.Margin = new Thickness(0, 0, 8, 0);
+            btnCancel.IsCancel = true;
+            btnRow.Children.Add(btnCancel);
+
+            Button btnOk = new Button();
+            btnOk.Content = "确定";
+            btnOk.Style = (Style)FindResource("PrimaryButtonStyle");
+            btnOk.Padding = new Thickness(18, 5, 18, 5);
+            btnOk.IsDefault = true;
+            btnOk.Click += delegate { dlg.DialogResult = true; };
+            btnRow.Children.Add(btnOk);
+
+            root.Children.Add(btnRow);
+            dlg.Content = root;
+            dlg.Loaded += delegate { tb.Focus(); tb.SelectAll(); };
+
+            if (dlg.ShowDialog() == true)
+            {
+                return tb.Text;
+            }
+            return null;
+        }
+
+        // ==================== TAB 4: DEDICATED SCORE COMPOSER STUDIO ====================
+
+        private void ChkStudioChordMode_Changed(object sender, RoutedEventArgs e)
+        {
+            if (ChkStudioChordMode == null) return;
+            if (ChkStudioChordMode.IsChecked == false && _studioChordTokens.Count > 0)
+            {
+                FlushStudioChordBuffer();
+            }
+            else if (ChkStudioChordMode.IsChecked == true)
+            {
+                _studioChordTokens.Clear();
+                _studioChordBuffer.Clear();
+                TxtStudioStatus.Text = "🎹 和音录入模式已开启：连续点击高/中/低音键组装和弦，取消勾选即自动写入 (和音)！";
+                TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(252, 211, 77));
+            }
+        }
+
+        private void FlushStudioChordBuffer()
+        {
+            if (_studioChordTokens.Count == 0) return;
+            string beatSuffix = GetBeatSuffixByIndex(CmbStudioBeat.SelectedIndex);
+            string chordStr = (_studioChordTokens.Count == 1)
+                ? (_studioChordTokens[0] + beatSuffix + " ")
+                : ("(" + string.Join(" ", _studioChordTokens.ToArray()) + ")" + beatSuffix + " ");
+
+            InsertTextIntoBox(TxtStudioRaw, chordStr);
+            if (_studioChordBuffer.Count > 0 && _config != null)
+            {
+                _engine.PlayChordPreviewNotes(_studioChordBuffer, _config.Settings.PreviewInstrument);
+            }
+            TxtStudioStatus.Text = "✓ 已写入和音: " + chordStr.Trim();
+            TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            _studioChordTokens.Clear();
+            _studioChordBuffer.Clear();
+        }
+
+        private static void InsertTextIntoBox(TextBox box, string text)
+        {
+            if (box == null) return;
+            int caret = box.CaretIndex;
+            box.Text = (box.Text ?? "").Insert(caret, text);
+            box.CaretIndex = caret + text.Length;
+            box.Focus();
+        }
+
+        private void BtnStudioNote_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            string rawTag = btn.Tag.ToString();
+            string token = BuildTokenWithSharp(rawTag, ChkStudioSharp.IsChecked == true);
+
+            NotePitch previewPitch = null;
+            if (token != "0")
+            {
+                string warn;
+                if (ScoreParser.TryParseSingleNotePitch(token, out previewPitch, out warn) && previewPitch != null)
+                {
+                    _engine.PlaySinglePreviewNote(previewPitch, _config.Settings.PreviewInstrument);
+                }
+            }
+
+            if (ChkStudioChordMode.IsChecked == true && token != "0")
+            {
+                if (!_studioChordTokens.Contains(token))
+                {
+                    _studioChordTokens.Add(token);
+                    if (previewPitch != null) _studioChordBuffer.Add(previewPitch);
+                }
+                if (_studioChordBuffer.Count > 1 && _config != null)
+                {
+                    _engine.PlayChordPreviewNotes(_studioChordBuffer, _config.Settings.PreviewInstrument);
+                }
+                TxtStudioStatus.Text = string.Format("正在组和音：({0}) — 继续点音符，或取消「和音录入模式」确认写入", string.Join(" ", _studioChordTokens.ToArray()));
+                TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(252, 211, 77));
+                return;
+            }
+
+            bool insideChord = IsCaretInsideChord(TxtStudioRaw.Text ?? "", TxtStudioRaw.CaretIndex);
+            string beatSuffix = insideChord ? "" : GetBeatSuffixByIndex(CmbStudioBeat.SelectedIndex);
+            InsertTextIntoBox(TxtStudioRaw, token + beatSuffix + " ");
+        }
+
+        private void BtnStudioSymbol_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            string tag = btn.Tag.ToString();
+
+            if (ChkStudioChordMode.IsChecked == true && _studioChordTokens.Count > 0)
+            {
+                FlushStudioChordBuffer();
+                ChkStudioChordMode.IsChecked = false;
+            }
+
+            if (tag == "BRACKET")
+            {
+                if (TxtStudioRaw.SelectionLength > 0)
+                {
+                    int start = TxtStudioRaw.SelectionStart;
+                    string sel = (TxtStudioRaw.SelectedText ?? "").Trim();
+                    string wrapped = "[" + sel + "] ";
+                    TxtStudioRaw.Text = TxtStudioRaw.Text.Remove(start, TxtStudioRaw.SelectionLength).Insert(start, wrapped);
+                    TxtStudioRaw.CaretIndex = start + wrapped.Length;
+                    TxtStudioRaw.Focus();
+                }
+                else
+                {
+                    int caret = TxtStudioRaw.CaretIndex;
+                    TxtStudioRaw.Text = (TxtStudioRaw.Text ?? "").Insert(caret, "[ ] ");
+                    TxtStudioRaw.CaretIndex = caret + 1;
+                    TxtStudioRaw.Focus();
+                }
+            }
+            else if (tag == "CHORD")
+            {
+                if (TxtStudioRaw.SelectionLength > 0)
+                {
+                    int start = TxtStudioRaw.SelectionStart;
+                    string sel = (TxtStudioRaw.SelectedText ?? "").Trim().Trim('(', ')', '（', '）').Trim();
+                    List<string> toks = ScoreParser.TokenizeChordNotes(sel);
+                    List<NotePitch> prev = new List<NotePitch>();
+                    for (int i = 0; i < toks.Count; i++)
+                    {
+                        NotePitch np; string w;
+                        if (ScoreParser.TryParseSingleNotePitch(toks[i], out np, out w) && !np.IsRest) prev.Add(np);
+                    }
+                    string inner = toks.Count > 0 ? string.Join(" ", toks.ToArray()) : sel;
+                    string wrapped = "(" + inner + ") ";
+                    TxtStudioRaw.Text = TxtStudioRaw.Text.Remove(start, TxtStudioRaw.SelectionLength).Insert(start, wrapped);
+                    TxtStudioRaw.CaretIndex = start + wrapped.Length - 1;
+                    TxtStudioRaw.Focus();
+                    if (prev.Count > 0) _engine.PlayChordPreviewNotes(prev, _config.Settings.PreviewInstrument);
+                }
+                else
+                {
+                    int caret = TxtStudioRaw.CaretIndex;
+                    TxtStudioRaw.Text = (TxtStudioRaw.Text ?? "").Insert(caret, "( ) ");
+                    TxtStudioRaw.CaretIndex = caret + 1;
+                    TxtStudioRaw.Focus();
+                }
+            }
+            else if (tag == "NEWLINE")
+            {
+                InsertTextIntoBox(TxtStudioRaw, "\n");
+            }
+            else if (tag == "BACKSPACE")
+            {
+                DeletePreviousTokenAtCaret(TxtStudioRaw);
+            }
+            else if (tag == "CLEAR")
+            {
+                TxtStudioRaw.Text = "";
+                TxtStudioStandard.Text = "";
+                _studioChordTokens.Clear();
+                _studioChordBuffer.Clear();
+                TxtStudioStatus.Text = "已清空草稿，可直接粘贴网谱或点击上方高/中/低音键开始写谱";
+                TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+            }
+            else
+            {
+                InsertTextIntoBox(TxtStudioRaw, tag + " ");
+            }
+        }
+
+        private void BtnStudioConvert_Click(object sender, RoutedEventArgs e)
+        {
+            if (ChkStudioChordMode.IsChecked == true && _studioChordTokens.Count > 0)
+            {
+                FlushStudioChordBuffer();
+                ChkStudioChordMode.IsChecked = false;
+            }
+
+            string raw = TxtStudioRaw.Text ?? "";
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                TxtStudioStatus.Text = "⚠ 左侧原始录谱区为空，请先输入/粘贴曲谱或点上方音符键";
+                TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+                return;
+            }
+
+            int bpm = 88;
+            int.TryParse((TxtStudioBpm.Text ?? "").Trim(), out bpm);
+            if (bpm < 20 || bpm > 360) bpm = 88;
+
+            string mode = "AUTO";
+            ComboBoxItem modeItem = CmbConvertMode.SelectedItem as ComboBoxItem;
+            if (modeItem != null && modeItem.Tag != null) mode = modeItem.Tag.ToString();
+
+            ScoreConversionResult conv = ScoreConverter.AutoConvert(raw, mode, bpm);
+            TxtStudioStandard.Text = conv.ConvertedText;
+
+            // Auto-suggest song title from first pure title line if title is still default
+            if (string.IsNullOrWhiteSpace(TxtStudioTitle.Text) || TxtStudioTitle.Text.Trim() == "我的新曲谱")
+            {
+                string[] rawLines = raw.Replace("\r\n", "\n").Split('\n');
+                if (rawLines.Length > 1)
+                {
+                    string firstLine = rawLines[0].Trim().TrimStart('/').Trim('《', '》', ' ');
+                    if (firstLine.Length >= 2 && firstLine.Length <= 28 && !firstLine.StartsWith("@"))
+                    {
+                        bool hasDigit = false;
+                        for (int k = 0; k < firstLine.Length; k++) { if (char.IsDigit(firstLine[k])) { hasDigit = true; break; } }
+                        if (!hasDigit) TxtStudioTitle.Text = firstLine;
+                    }
+                }
+            }
+
+            TxtStudioStatus.Text = "✓ 转换成功！" + conv.Summary;
+            TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+        }
+
+        private void BtnStudioTranspose_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            int delta;
+            if (!int.TryParse(btn.Tag.ToString(), out delta) || delta == 0) return;
+
+            if (string.IsNullOrWhiteSpace(TxtStudioStandard.Text) && !string.IsNullOrWhiteSpace(TxtStudioRaw.Text))
+            {
+                BtnStudioConvert_Click(sender, e);
+            }
+            if (string.IsNullOrWhiteSpace(TxtStudioStandard.Text)) return;
+
+            TxtStudioStandard.Text = ScoreParser.TransposeScoreText(TxtStudioStandard.Text, delta);
+            TxtStudioStatus.Text = delta > 0 ? "✓ 标准谱已整体升 1 个八度" : "✓ 标准谱已整体降 1 个八度";
+            TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+        }
+
+        private void TxtStudioStandard_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_isLoadingUi || TxtStudioStatus == null || TxtStudioStandard == null) return;
+            string txt = TxtStudioStandard.Text ?? "";
+            if (string.IsNullOrWhiteSpace(txt)) return;
+
+            int bpm = 88;
+            int.TryParse((TxtStudioBpm != null ? TxtStudioBpm.Text : "88").Trim(), out bpm);
+            if (bpm < 20 || bpm > 360) bpm = 88;
+
+            ParsedScore ps = ScoreParser.Parse(txt, bpm);
+            int notes = 0, chords = 0;
+            for (int i = 0; i < ps.Events.Count; i++)
+            {
+                if (!ps.Events[i].IsRest)
+                {
+                    notes++;
+                    if (ps.Events[i].Notes.Count > 1) chords++;
+                }
+            }
+            double secs = ps.TotalBeats * 60.0 / Math.Max(20, ps.Bpm);
+            string chordHint = chords > 0 ? string.Format(" (含 {0} 处和音)", chords) : "";
+            if (ps.Warnings.Count > 0)
+            {
+                TxtStudioStatus.Text = string.Format("已解析 {0} 音符{1} · 提示: {2}", notes, chordHint, ps.Warnings[0]);
+                TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+            }
+            else
+            {
+                TxtStudioStatus.Text = string.Format("✓ 标准谱就绪 · {0} 音符{1} · {2:0.#} 拍 · 约 {3:0.0} 秒 (BPM {4})", notes, chordHint, ps.TotalBeats, secs, ps.Bpm);
+                TxtStudioStatus.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            }
+        }
+
+        private void BtnStudioPreview_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(TxtStudioStandard.Text) && !string.IsNullOrWhiteSpace(TxtStudioRaw.Text))
+            {
+                BtnStudioConvert_Click(sender, e);
+            }
+            string scoreTxt = TxtStudioStandard.Text ?? "";
+            if (string.IsNullOrWhiteSpace(scoreTxt))
+            {
+                MessageBox.Show("请先录入或转换曲谱后再试听。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            int bpm = 88;
+            int.TryParse((TxtStudioBpm.Text ?? "").Trim(), out bpm);
+            if (bpm < 20 || bpm > 360) bpm = 88;
+
+            ParsedScore parsed = ScoreParser.Parse(scoreTxt, bpm);
+            if (parsed.Events.Count == 0)
+            {
+                MessageBox.Show("未解析到可试听的音符，请检查右侧标准谱内容。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string title = string.IsNullOrWhiteSpace(TxtStudioTitle.Text) ? "写谱草稿" : TxtStudioTitle.Text.Trim();
+            _engine.StartOrTogglePause(title, parsed, _config.KeyBindings, _config.Settings, PlaybackMode.AudioPreview, 0);
+        }
+
+        private void BtnStudioSaveToLibrary_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(TxtStudioStandard.Text) && !string.IsNullOrWhiteSpace(TxtStudioRaw.Text))
+            {
+                BtnStudioConvert_Click(sender, e);
+            }
+
+            string scoreTxt = (TxtStudioStandard.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(scoreTxt))
+            {
+                MessageBox.Show("标准谱为空，请先录入或点「⚡ 一键自动转成韵律笛手格式」。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            int bpm = 88;
+            int.TryParse((TxtStudioBpm.Text ?? "").Trim(), out bpm);
+            if (bpm < 20 || bpm > 360) bpm = 88;
+
+            ParsedScore parsed = ScoreParser.Parse(scoreTxt, bpm);
+            int noteCnt = 0;
+            for (int i = 0; i < parsed.Events.Count; i++) { if (!parsed.Events[i].IsRest) noteCnt++; }
+            if (noteCnt == 0)
+            {
+                MessageBox.Show("右侧标准谱中未检测到有效音符，请先转换或检查语法。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string targetFolder = "";
+            if (CmbStudioFolder.SelectedIndex > 0 && CmbStudioFolder.SelectedItem != null)
+            {
+                targetFolder = CmbStudioFolder.SelectedItem.ToString();
+            }
+
+            SongEntry song = new SongEntry();
+            song.Name = string.IsNullOrWhiteSpace(TxtStudioTitle.Text) ? "我的自制曲谱" : TxtStudioTitle.Text.Trim();
+            song.Category = "写谱工坊";
+            song.Folder = targetFolder;
+            song.Bpm = parsed.Bpm;
+            song.ScoreText = scoreTxt;
+            song.Notes = "由写谱工坊录入/自动转格式生成";
+
+            _config.Songs.Insert(0, song);
+            if (!string.IsNullOrEmpty(targetFolder))
+            {
+                _activeFilter = "FOLDER:" + targetFolder;
+                UpdateMainFilterPillStyles();
+            }
+            else if (_activeFilter != "ALL" && _activeFilter != "CUSTOM")
+            {
+                _activeFilter = "ALL";
+                UpdateMainFilterPillStyles();
+            }
+
+            ConfigStore.Save(_config);
+            RefreshSongList(song.Id);
+
+            if (MainTabControl != null) MainTabControl.SelectedIndex = 0;
+            TxtPlaybackBanner.Text = string.Format("✓ 已将《{0}》保存到曲谱库{1}，可直接试听或进游戏按 F9 演奏！",
+                song.Name, string.IsNullOrEmpty(targetFolder) ? "" : ("（📁 " + targetFolder + "）"));
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
         }
 
         private void BtnToggleFavoriteItem_Click(object sender, RoutedEventArgs e)

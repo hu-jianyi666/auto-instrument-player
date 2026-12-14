@@ -148,10 +148,16 @@ namespace AutoInstrumentPlayer.Models
         public string ScoreText { get; set; }
         public string Notes { get; set; }
         public bool IsFavorite { get; set; }
+        public string Folder { get; set; }
 
         public string StarGlyph
         {
             get { return IsFavorite ? "★" : "☆"; }
+        }
+
+        public string BadgeText
+        {
+            get { return !string.IsNullOrEmpty(Folder) ? ("📁 " + Folder) : (Category ?? "自定义"); }
         }
 
         public SongEntry()
@@ -162,6 +168,7 @@ namespace AutoInstrumentPlayer.Models
             Bpm = 80;
             ScoreText = "";
             Notes = "";
+            Folder = "";
         }
     }
 
@@ -255,6 +262,7 @@ namespace AutoInstrumentPlayer.Models
         public KeyBindingConfig KeyBindings { get; set; }
         public PlaybackSettings Settings { get; set; }
         public List<SongEntry> Songs { get; set; }
+        public List<string> Folders { get; set; }
         public string SelectedSongId { get; set; }
 
         public AppConfig()
@@ -262,6 +270,7 @@ namespace AutoInstrumentPlayer.Models
             KeyBindings = new KeyBindingConfig();
             Settings = new PlaybackSettings();
             Songs = new List<SongEntry>();
+            Folders = new List<string>();
             SelectedSongId = "";
         }
     }

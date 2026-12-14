@@ -57,6 +57,7 @@
     <Compile Include="Models\MusicModels.cs" />
     <Compile Include="Models\PresetSongs.cs" />
     <Compile Include="Engine\ScoreParser.cs" />
+    <Compile Include="Engine\ScoreConverter.cs" />
     <Compile Include="Engine\MidiImporter.cs" />
     <Compile Include="Engine\Win32Input.cs" />
     <Compile Include="Engine\GlobalHotkeyManager.cs" />
