@@ -1,0 +1,54 @@
+name: Build and Release Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name (e.g. v1.9.0)'
+        required: true
+        default: 'v1.9.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release x64 executable
+        shell: pwsh
+        run: |
+          msbuild AutoInstrumentPlayer.csproj /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+          if (-not (Test-Path "bin\Release\AutoInstrumentPlayer.exe")) {
+            throw "Build succeeded but AutoInstrumentPlayer.exe not found!"
+          }
+
+      - name: Stage versioned and fixed-name release executables
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag_name }}" } else { "${{ github.ref_name }}" }
+          New-Item -ItemType Directory -Path "release_dist" -Force | Out-Null
+          Copy-Item "bin\Release\AutoInstrumentPlayer.exe" "release_dist\AutoInstrumentPlayer-windows-$tag.exe" -Force
+          Copy-Item "bin\Release\AutoInstrumentPlayer.exe" "release_dist\AutoInstrumentPlayer-windows.exe" -Force
+          echo "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: "韵律笛手 ${{ env.RELEASE_TAG }} (Windows 免安装版)"
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release_dist/AutoInstrumentPlayer-windows-${{ env.RELEASE_TAG }}.exe
+            release_dist/AutoInstrumentPlayer-windows.exe

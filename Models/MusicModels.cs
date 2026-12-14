@@ -199,6 +199,8 @@ namespace AutoInstrumentPlayer.Models
         public bool ShowFloatingHud { get; set; }
         public bool ObsDwmHideHud { get; set; }    // Opt-in WDA_EXCLUDEFROMCAPTURE (OBS/Screenshot only; conflicts with NVIDIA ShadowPlay DRM check)
         public bool AlwaysOnTop { get; set; }
+        public bool MinimizeToTrayOnClose { get; set; }
+        public bool AutoCheckUpdates { get; set; }
 
         public PlaybackSettings()
         {
@@ -218,6 +220,8 @@ namespace AutoInstrumentPlayer.Models
             ShowFloatingHud = false;
             ObsDwmHideHud = false;
             AlwaysOnTop = false;
+            MinimizeToTrayOnClose = true;
+            AutoCheckUpdates = true;
         }
     }
 

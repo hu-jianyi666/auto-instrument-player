@@ -27,6 +27,10 @@ namespace AutoInstrumentPlayer.UI
         private readonly PlaybackEngine _engine = new PlaybackEngine();
         private readonly GlobalHotkeyManager _hotkeys = new GlobalHotkeyManager();
         private FloatingHudWindow _hudWindow;
+        private System.Windows.Forms.NotifyIcon _trayIcon;
+        private bool _isRealExit = false;
+        private bool _trayHintShown = false;
+        private ReleaseUpdateInfo _latestUpdateInfo;
 
         private bool _isLoadingUi = true;
         private bool _manualPreviewLeft = false;
@@ -62,6 +66,9 @@ namespace AutoInstrumentPlayer.UI
             ApplyHotkeysToManager();
             _hotkeys.Install();
 
+            InitializeSystemTray();
+            App.WakeRequested += App_WakeRequested;
+
             SourceInitialized += delegate
             {
                 try
@@ -88,12 +95,183 @@ namespace AutoInstrumentPlayer.UI
                 {
                     try
                     {
+                        _isRealExit = true;
                         _engine.Stop();
                         SaveCurrentSongEdits();
                         ConfigStore.Save(_config);
+                        DisposeSystemTray();
                     }
                     catch { }
                 };
+            }
+
+            if (_config.Settings.AutoCheckUpdates)
+            {
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    System.Threading.Thread.Sleep(1500);
+                    CheckUpdatesInternal(false);
+                });
+            }
+        }
+
+        private void App_WakeRequested()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                RestoreFromTray();
+            }));
+        }
+
+        private void InitializeSystemTray()
+        {
+            try
+            {
+                _trayIcon = new System.Windows.Forms.NotifyIcon();
+                _trayIcon.Text = "韵律笛手 v" + UpdateChecker.CurrentVersion + " (游戏内 F9 播/停 · F6 悬浮条)";
+                try
+                {
+                    System.Windows.Resources.StreamResourceInfo sri = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app-icon.ico"));
+                    if (sri != null && sri.Stream != null)
+                    {
+                        _trayIcon.Icon = new System.Drawing.Icon(sri.Stream);
+                    }
+                    else
+                    {
+                        _trayIcon.Icon = System.Drawing.SystemIcons.Application;
+                    }
+                }
+                catch
+                {
+                    _trayIcon.Icon = System.Drawing.SystemIcons.Application;
+                }
+
+                System.Windows.Forms.ContextMenuStrip menu = new System.Windows.Forms.ContextMenuStrip();
+                menu.Items.Add("打开主界面", null, delegate { Dispatcher.BeginInvoke(new Action(RestoreFromTray)); });
+                menu.Items.Add("显示 / 隐藏悬浮条", null, delegate { Hotkey_ToggleHud(); });
+                menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+                menu.Items.Add("开始 / 暂停演奏", null, delegate { Hotkey_PlayPause(); });
+                menu.Items.Add("停止演奏", null, delegate { Hotkey_Stop(); });
+                menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+                menu.Items.Add("检查 GitHub 更新", null, delegate { Dispatcher.BeginInvoke(new Action(delegate { CheckUpdatesInternal(true); })); });
+                menu.Items.Add("完全退出韵律笛手", null, delegate { Dispatcher.BeginInvoke(new Action(ExitApplicationCompletely)); });
+
+                _trayIcon.ContextMenuStrip = menu;
+                _trayIcon.DoubleClick += delegate { Dispatcher.BeginInvoke(new Action(RestoreFromTray)); };
+                _trayIcon.Visible = true;
+            }
+            catch { }
+        }
+
+        private void DisposeSystemTray()
+        {
+            if (_trayIcon != null)
+            {
+                try
+                {
+                    _trayIcon.Visible = false;
+                    _trayIcon.Dispose();
+                }
+                catch { }
+                _trayIcon = null;
+            }
+        }
+
+        private void RestoreFromTray()
+        {
+            Show();
+            if (WindowState == WindowState.Minimized)
+            {
+                WindowState = WindowState.Normal;
+            }
+            Activate();
+            Topmost = true;
+            Topmost = _config != null && _config.Settings.AlwaysOnTop;
+            Focus();
+        }
+
+        private void ExitApplicationCompletely()
+        {
+            _isRealExit = true;
+            Close();
+        }
+
+        private void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_latestUpdateInfo != null && _latestUpdateInfo.HasUpdate)
+            {
+                ShowUpdatePrompt(_latestUpdateInfo);
+                return;
+            }
+            BtnCheckUpdate.Content = "检查中...";
+            BtnCheckUpdate.IsEnabled = false;
+            CheckUpdatesInternal(true);
+        }
+
+        private void CheckUpdatesInternal(bool userInitiated)
+        {
+            UpdateChecker.CheckForUpdatesAsync(delegate (ReleaseUpdateInfo info)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    BtnCheckUpdate.IsEnabled = true;
+
+                    if (info == null || !string.IsNullOrEmpty(info.ErrorMessage))
+                    {
+                        BtnCheckUpdate.Content = "☁ v" + UpdateChecker.CurrentVersion;
+                        if (userInitiated)
+                        {
+                            MessageBox.Show(
+                                "无法连接到 GitHub 检查更新，请检查网络或代理设置后重试。\n\n你也可以手动打开：\n" + UpdateChecker.ReleasesPageUrl,
+                                "检查更新失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                        return;
+                    }
+
+                    _latestUpdateInfo = info;
+                    if (info.HasUpdate)
+                    {
+                        BtnCheckUpdate.Content = "⬇ 新版 v" + info.LatestVersion;
+                        BtnCheckUpdate.Background = new SolidColorBrush(Color.FromRgb(6, 95, 70));
+                        BtnCheckUpdate.BorderBrush = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                        BtnCheckUpdate.Foreground = new SolidColorBrush(Colors.White);
+                        BtnCheckUpdate.ToolTip = "检测到 GitHub 新版本 v" + info.LatestVersion + "，点击查看更新说明并下载";
+                        TxtPlaybackBanner.Text = "✨ 发现新版本 v" + info.LatestVersion + "，点击右上角「⬇ 新版」即可前往下载";
+                        if (userInitiated)
+                        {
+                            ShowUpdatePrompt(info);
+                        }
+                    }
+                    else
+                    {
+                        BtnCheckUpdate.Content = "☁ v" + UpdateChecker.CurrentVersion;
+                        if (userInitiated)
+                        {
+                            MessageBox.Show(
+                                string.Format("当前已是最新版本 v{0}，无需更新！", UpdateChecker.CurrentVersion),
+                                "已是最新", MessageBoxButton.OK, MessageBoxImage.Information);
+                        }
+                    }
+                }));
+            });
+        }
+
+        private void ShowUpdatePrompt(ReleaseUpdateInfo info)
+        {
+            string notesPreview = info.ReleaseNotes ?? "";
+            if (notesPreview.Length > 360) notesPreview = notesPreview.Substring(0, 360) + "...";
+            string msg = string.Format(
+                "检测到 GitHub 新版本：v{0}（当前版本 v{1}）\n\n更新摘要：\n{2}\n\n是否立即打开浏览器下载新版？\n（你的自建/导入曲谱保存在系统 AppData，更新后自动保留不会丢失）",
+                info.LatestVersion, UpdateChecker.CurrentVersion, notesPreview);
+
+            if (MessageBox.Show(msg, "发现新版本 v" + info.LatestVersion, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    string targetUrl = !string.IsNullOrEmpty(info.DirectExeUrl) ? info.DirectExeUrl : info.ReleaseUrl;
+                    System.Diagnostics.Process.Start(targetUrl);
+                }
+                catch { }
             }
         }
 
@@ -318,6 +496,9 @@ namespace AutoInstrumentPlayer.UI
                 CmbNextHotkey.SelectedItem = k.NextSongHotkey;
                 CmbToggleHudHotkey.SelectedItem = k.ToggleHudHotkey;
                 ChkEscStop.IsChecked = k.EscEmergencyStop;
+                ChkMinimizeToTray.IsChecked = s.MinimizeToTrayOnClose;
+                ChkAutoCheckUpdate.IsChecked = s.AutoCheckUpdates;
+                BtnCheckUpdate.Content = "☁ v" + UpdateChecker.CurrentVersion;
 
                 for (int i = 0; i < 8; i++)
                 {
@@ -383,8 +564,11 @@ namespace AutoInstrumentPlayer.UI
         {
             SaveCurrentSongEdits();
             ConfigStore.Save(_config);
+            App.ReleaseSingleInstanceLock();
+            DisposeSystemTray();
             if (Win32Input.RestartAsAdministrator())
             {
+                _isRealExit = true;
                 Application.Current.Shutdown();
             }
         }
@@ -1030,6 +1214,8 @@ namespace AutoInstrumentPlayer.UI
             if (CmbNextHotkey.SelectedItem != null) _config.KeyBindings.NextSongHotkey = CmbNextHotkey.SelectedItem.ToString();
             if (CmbToggleHudHotkey.SelectedItem != null) _config.KeyBindings.ToggleHudHotkey = CmbToggleHudHotkey.SelectedItem.ToString();
             _config.KeyBindings.EscEmergencyStop = (ChkEscStop.IsChecked == true);
+            _config.Settings.MinimizeToTrayOnClose = (ChkMinimizeToTray.IsChecked == true);
+            _config.Settings.AutoCheckUpdates = (ChkAutoCheckUpdate.IsChecked == true);
 
             ApplyHotkeysToManager();
             UpdateHotkeyHeaderText();
@@ -1217,6 +1403,30 @@ namespace AutoInstrumentPlayer.UI
         {
             SaveCurrentSongEdits();
             ConfigStore.Save(_config);
+
+            if (!_isRealExit && _config != null && _config.Settings.MinimizeToTrayOnClose && _trayIcon != null)
+            {
+                e.Cancel = true;
+                Hide();
+                if (!_trayHintShown)
+                {
+                    _trayHintShown = true;
+                    try
+                    {
+                        _trayIcon.ShowBalloonTip(
+                            2200,
+                            "韵律笛手已最小化到系统托盘",
+                            string.Format("游戏内按 {0} 开始/暂停，{1} 显隐悬浮条；右键托盘图标可完全退出。",
+                                _config.KeyBindings.PlayPauseHotkey, _config.KeyBindings.ToggleHudHotkey),
+                            System.Windows.Forms.ToolTipIcon.Info);
+                    }
+                    catch { }
+                }
+                return;
+            }
+
+            App.WakeRequested -= App_WakeRequested;
+            DisposeSystemTray();
             _engine.Dispose();
             _hotkeys.Dispose();
             if (_hudWindow != null)

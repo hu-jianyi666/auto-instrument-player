@@ -91,9 +91,10 @@
 
                 <!-- Right Header Controls -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <CheckBox x:Name="ChkFloatingHud" Content="悬浮条 (F6)" Margin="0,0,12,0" Checked="ChkFloatingHud_Changed" Unchecked="ChkFloatingHud_Changed"/>
-                    <CheckBox x:Name="ChkObsDwmHide" Content="OBS隐身" Margin="0,0,12,0" ToolTip="仅用于 OBS/直播姬/截图工具（可边看悬浮条边隐藏录屏）。注意：使用 NVIDIA ShadowPlay (Alt+F9) 录屏请勿勾选，否则显卡驱动会误判为 DRM 保护而拒绝录屏！NVIDIA 用户请直接按 F6 一键隐藏/显示悬浮条。" Checked="ChkObsDwmHide_Changed" Unchecked="ChkObsDwmHide_Changed"/>
-                    <CheckBox x:Name="ChkAlwaysOnTop" Content="主窗口置顶" Margin="0,0,12,0" Checked="ChkAlwaysOnTop_Changed" Unchecked="ChkAlwaysOnTop_Changed"/>
+                    <CheckBox x:Name="ChkFloatingHud" Content="悬浮条 (F6)" Margin="0,0,10,0" Checked="ChkFloatingHud_Changed" Unchecked="ChkFloatingHud_Changed"/>
+                    <CheckBox x:Name="ChkObsDwmHide" Content="OBS隐身" Margin="0,0,10,0" ToolTip="仅用于 OBS/直播姬/截图工具（可边看悬浮条边隐藏录屏）。注意：使用 NVIDIA ShadowPlay (Alt+F9) 录屏请勿勾选，否则显卡驱动会误判为 DRM 保护而拒绝录屏！NVIDIA 用户请直接按 F6 一键隐藏/显示悬浮条。" Checked="ChkObsDwmHide_Changed" Unchecked="ChkObsDwmHide_Changed"/>
+                    <CheckBox x:Name="ChkAlwaysOnTop" Content="置顶" Margin="0,0,10,0" Checked="ChkAlwaysOnTop_Changed" Unchecked="ChkAlwaysOnTop_Changed"/>
+                    <Button x:Name="BtnCheckUpdate" Content="☁ v1.9.0" Style="{StaticResource ModernButtonStyle}" Padding="9,5" Margin="0,0,8,0" Click="BtnCheckUpdate_Click" ToolTip="检查 GitHub 最新版本更新"/>
                     <Button x:Name="BtnAdminStatus" Content="普通权限 · 点击以管理员重启" Style="{StaticResource ModernButtonStyle}" Padding="10,5" Click="BtnAdminStatus_Click"/>
                 </StackPanel>
             </Grid>
@@ -373,7 +374,11 @@
                                                 <ComboBox x:Name="CmbToggleHudHotkey" Width="84" SelectionChanged="SettingsControl_Changed" ToolTip="游戏内一键隐藏/显示悬浮条（兼容 NVIDIA ShadowPlay 等所有录屏）"/>
                                             </StackPanel>
                                         </WrapPanel>
-                                        <CheckBox x:Name="ChkEscStop" Content="游戏内按下 ESC 退出乐器时，立即停止演奏并松开全部按键/鼠标（强烈推荐开启）" Margin="0,4,0,0" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                        <CheckBox x:Name="ChkEscStop" Content="游戏内按下 ESC 退出乐器时，立即停止演奏并松开全部按键/鼠标（强烈推荐开启）" Margin="0,4,0,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                        <WrapPanel Orientation="Horizontal">
+                                            <CheckBox x:Name="ChkMinimizeToTray" Content="点击关闭按钮时最小化到系统托盘后台常驻（右键托盘图标可完全退出）" Margin="0,0,18,0" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            <CheckBox x:Name="ChkAutoCheckUpdate" Content="启动时后台静默检查 GitHub 新版本（不影响打开速度）" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                        </WrapPanel>
                                     </StackPanel>
                                 </Border>
 
