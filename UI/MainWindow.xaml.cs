@@ -513,6 +513,7 @@ namespace AutoInstrumentPlayer.UI
                 SldHudOpacity.Value = Math.Max(0.40, Math.Min(1.0, s.HudOpacity));
                 TxtHudOpacityLabel.Text = string.Format("悬浮条透明度 {0}%", (int)Math.Round(SldHudOpacity.Value * 100));
                 ChkHudClickThrough.IsChecked = s.HudClickThrough;
+                UpdateTopUnlockButtonVisibility();
                 BtnCheckUpdate.Content = "☁ v" + UpdateChecker.CurrentVersion;
 
                 for (int i = 0; i < 8; i++)
@@ -900,6 +901,19 @@ namespace AutoInstrumentPlayer.UI
             }));
         }
 
+        private void UpdateTopUnlockButtonVisibility()
+        {
+            if (BtnUnlockHudTop != null && _config != null)
+            {
+                BtnUnlockHudTop.Visibility = _config.Settings.HudClickThrough ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void BtnUnlockHudTop_Click(object sender, RoutedEventArgs e)
+        {
+            UnlockHudClickThrough();
+        }
+
         private void UnlockHudClickThrough()
         {
             if (_config == null) return;
@@ -907,9 +921,11 @@ namespace AutoInstrumentPlayer.UI
             _config.Settings.HudClickThrough = false;
             ChkHudClickThrough.IsChecked = false;
             _isLoadingUi = false;
+            UpdateTopUnlockButtonVisibility();
             if (_hudWindow != null) _hudWindow.SetClickThrough(false);
             ConfigStore.Save(_config);
-            TxtPlaybackBanner.Text = "✓ 已解除悬浮条鼠标穿透锁定";
+            TxtPlaybackBanner.Text = "✓ 已解除悬浮条鼠标穿透锁定（悬浮条已恢复可点击、可拖动、可关闭）";
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
         }
 
         private void SwitchSongByOffset(int delta)
@@ -2573,6 +2589,7 @@ namespace AutoInstrumentPlayer.UI
             if (_isLoadingUi || _config == null) return;
             bool ct = (ChkHudClickThrough.IsChecked == true);
             _config.Settings.HudClickThrough = ct;
+            UpdateTopUnlockButtonVisibility();
             if (_hudWindow != null) _hudWindow.SetClickThrough(ct);
             ConfigStore.Save(_config);
         }
@@ -2625,7 +2642,18 @@ namespace AutoInstrumentPlayer.UI
                         ChkHudClickThrough.IsChecked = ct;
                         _config.Settings.HudClickThrough = ct;
                         _isLoadingUi = false;
+                        UpdateTopUnlockButtonVisibility();
                         ConfigStore.Save(_config);
+                        if (ct)
+                        {
+                            TxtPlaybackBanner.Text = "🔒 悬浮条已开启穿透：按住 Alt 可直接点[透]/拖动/关闭，或点右上角「🔓 解除穿透」";
+                            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+                        }
+                        else
+                        {
+                            TxtPlaybackBanner.Text = "✓ 已解除悬浮条鼠标穿透锁定";
+                            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                        }
                     };
                     _hudWindow.SeekRequested += delegate (double ratio)
                     {

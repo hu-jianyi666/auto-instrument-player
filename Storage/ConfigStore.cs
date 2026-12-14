@@ -133,6 +133,8 @@ namespace AutoInstrumentPlayer.Storage
                     config.KeyBindings.NoteKeys = new string[] { "Z", "X", "C", "V", "B", "N", "M", "," };
                 }
                 if (config.Settings == null) config.Settings = new PlaybackSettings();
+                // Never start trapped in click-through mode across restarts
+                config.Settings.HudClickThrough = false;
                 if (config.Settings.ChordRollMs < 10 || config.Settings.ChordRollMs > 120)
                 {
                     config.Settings.ChordRollMs = 28;
