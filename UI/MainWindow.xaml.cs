@@ -81,6 +81,20 @@ namespace AutoInstrumentPlayer.UI
             {
                 ShowOrHideHud(true);
             }
+
+            if (Application.Current != null)
+            {
+                Application.Current.SessionEnding += delegate
+                {
+                    try
+                    {
+                        _engine.Stop();
+                        SaveCurrentSongEdits();
+                        ConfigStore.Save(_config);
+                    }
+                    catch { }
+                };
+            }
         }
 
         private void InitializeHotkeyCombos()
@@ -952,7 +966,17 @@ namespace AutoInstrumentPlayer.UI
             SaveCurrentSongEdits();
             ConfigStore.Save(_config);
             RefreshSongList(_selectedSong != null ? _selectedSong.Id : "");
-            TxtPlaybackBanner.Text = "✓ 曲谱已保存至本地数据目录";
+            TxtPlaybackBanner.Text = "✓ 曲谱已永久保存（已写入系统 AppData + 自动备份）";
+        }
+
+        private void BtnOpenDataDir_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string dir = ConfigStore.GetDataDirectory();
+                System.Diagnostics.Process.Start("explorer.exe", dir);
+            }
+            catch { }
         }
 
         // ==================== EDITOR & SETTINGS CHANGE HANDLERS ====================

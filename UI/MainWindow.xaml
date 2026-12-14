@@ -273,7 +273,10 @@
                                         <Button x:Name="BtnStop" Grid.Column="3" Content="⏹ 停止" Style="{StaticResource DangerButtonStyle}" Padding="12,7" Margin="0,0,10,0" Click="BtnStop_Click"/>
 
                                         <TextBlock x:Name="TxtPlaybackBanner" Grid.Column="4" Text="待命 · 游戏内按 F9 开始/暂停" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                        <Button x:Name="BtnSaveSong" Grid.Column="5" Content="保存曲谱" Style="{StaticResource ModernButtonStyle}" Padding="12,6" Click="BtnSaveSong_Click"/>
+                                        <StackPanel Grid.Column="5" Orientation="Horizontal">
+                                            <Button Content="📂 曲谱目录" Style="{StaticResource ModernButtonStyle}" Padding="9,6" Margin="0,0,6,0" Click="BtnOpenDataDir_Click" ToolTip="打开曲谱永久存储目录 (%AppData%\AutoInstrumentPlayer)，重启电脑或移动程序都不会丢失"/>
+                                            <Button x:Name="BtnSaveSong" Content="保存曲谱" Style="{StaticResource ModernButtonStyle}" Padding="11,6" Click="BtnSaveSong_Click"/>
+                                        </StackPanel>
                                     </Grid>
                                 </Grid>
                             </Border>

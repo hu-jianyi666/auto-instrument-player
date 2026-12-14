@@ -10,23 +10,30 @@ namespace AutoInstrumentPlayer.Storage
     public static class ConfigStore
     {
         private static readonly JavaScriptSerializer Serializer = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
+        private static readonly object FileLock = new object();
 
+        /// <summary>
+        /// Always store user config & imported songs in %AppData%\AutoInstrumentPlayer so data NEVER gets lost
+        /// when running from a ZIP/Temp folder, moving the .exe between Desktop/Downloads, upgrading versions,
+        /// or switching between normal and Administrator mode.
+        /// </summary>
         public static string GetDataDirectory()
         {
-            string exeDir = AppDomain.CurrentDomain.BaseDirectory;
-            string portableDir = Path.Combine(exeDir, "data");
+            string appData = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "AutoInstrumentPlayer");
             try
             {
-                Directory.CreateDirectory(portableDir);
-                return portableDir;
+                Directory.CreateDirectory(appData);
+                return appData;
             }
             catch
             {
-                string appData = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                string localData = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "AutoInstrumentPlayer");
-                Directory.CreateDirectory(appData);
-                return appData;
+                Directory.CreateDirectory(localData);
+                return localData;
             }
         }
 
@@ -35,59 +42,140 @@ namespace AutoInstrumentPlayer.Storage
             return Path.Combine(GetDataDirectory(), "config.json");
         }
 
+        public static string GetBackupFilePath()
+        {
+            return Path.Combine(GetDataDirectory(), "config.backup.json");
+        }
+
+        private static string GetLegacyPortableConfigPath()
+        {
+            try
+            {
+                string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+                return Path.Combine(Path.Combine(exeDir, "data"), "config.json");
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static AppConfig TryReadConfigFile(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            try
+            {
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                if (string.IsNullOrWhiteSpace(json)) return null;
+                return Serializer.Deserialize<AppConfig>(json);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public static AppConfig Load()
         {
-            string path = GetConfigFilePath();
-            AppConfig config = null;
-
-            if (File.Exists(path))
+            lock (FileLock)
             {
-                try
+                string primaryPath = GetConfigFilePath();
+                string backupPath = GetBackupFilePath();
+                string legacyPath = GetLegacyPortableConfigPath();
+
+                AppConfig config = TryReadConfigFile(primaryPath);
+                bool recoveredOrMigrated = false;
+
+                // 1. If primary config is missing or corrupted (e.g. abrupt power loss), auto-recover from backup!
+                if (config == null)
                 {
-                    string json = File.ReadAllText(path, Encoding.UTF8);
-                    config = Serializer.Deserialize<AppConfig>(json);
+                    config = TryReadConfigFile(backupPath);
+                    if (config != null) recoveredOrMigrated = true;
                 }
-                catch
+
+                // 2. If still null, migrate from legacy exeDir\data\config.json (pre-v1.7.2 portable folder)
+                AppConfig legacyConfig = TryReadConfigFile(legacyPath);
+                if (config == null && legacyConfig != null)
                 {
-                    config = null;
+                    config = legacyConfig;
+                    recoveredOrMigrated = true;
+                }
+                else if (config != null && legacyConfig != null && legacyConfig.Songs != null)
+                {
+                    // Merge any user-imported songs from legacy portable folder that aren't in AppData yet
+                    if (MergeCustomSongs(config, legacyConfig))
+                    {
+                        recoveredOrMigrated = true;
+                    }
+                }
+
+                if (config == null)
+                {
+                    config = new AppConfig();
+                    recoveredOrMigrated = true;
+                }
+
+                if (config.KeyBindings == null) config.KeyBindings = new KeyBindingConfig();
+                if (string.IsNullOrWhiteSpace(config.KeyBindings.ToggleHudHotkey))
+                {
+                    config.KeyBindings.ToggleHudHotkey = "F6";
+                }
+                if (config.KeyBindings.NoteKeys == null || config.KeyBindings.NoteKeys.Length != 8)
+                {
+                    config.KeyBindings.NoteKeys = new string[] { "Z", "X", "C", "V", "B", "N", "M", "," };
+                }
+                if (config.Settings == null) config.Settings = new PlaybackSettings();
+                if (config.Songs == null || config.Songs.Count == 0)
+                {
+                    config.Songs = PresetSongs.GetDefaultSongs();
+                    config.SelectedSongId = config.Songs[0].Id;
+                    recoveredOrMigrated = true;
+                }
+                else if (string.IsNullOrEmpty(config.SelectedSongId))
+                {
+                    config.SelectedSongId = config.Songs[0].Id;
+                }
+
+                bool healed = RepairCorruptedPresets(config);
+                bool synced = EnsureNewBuiltinPresets(config);
+                if (recoveredOrMigrated || healed || synced || !File.Exists(primaryPath))
+                {
+                    Save(config);
+                }
+
+                return config;
+            }
+        }
+
+        private static bool MergeCustomSongs(AppConfig target, AppConfig source)
+        {
+            if (target == null || source == null || source.Songs == null) return false;
+            if (target.Songs == null) target.Songs = new List<SongEntry>();
+
+            bool added = false;
+            for (int i = 0; i < source.Songs.Count; i++)
+            {
+                SongEntry s = source.Songs[i];
+                if (s == null || string.IsNullOrEmpty(s.Id)) continue;
+                if (s.Id.StartsWith("preset-")) continue;
+
+                bool exists = false;
+                for (int j = 0; j < target.Songs.Count; j++)
+                {
+                    if (target.Songs[j].Id == s.Id ||
+                        (target.Songs[j].Name == s.Name && target.Songs[j].ScoreText == s.ScoreText))
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists)
+                {
+                    target.Songs.Insert(0, s);
+                    added = true;
                 }
             }
-
-            if (config == null)
-            {
-                config = new AppConfig();
-            }
-
-            if (config.KeyBindings == null) config.KeyBindings = new KeyBindingConfig();
-            if (string.IsNullOrWhiteSpace(config.KeyBindings.ToggleHudHotkey))
-            {
-                config.KeyBindings.ToggleHudHotkey = "F6";
-            }
-            if (config.KeyBindings.NoteKeys == null || config.KeyBindings.NoteKeys.Length != 8)
-            {
-                config.KeyBindings.NoteKeys = new string[] { "Z", "X", "C", "V", "B", "N", "M", "," };
-            }
-            if (config.Settings == null) config.Settings = new PlaybackSettings();
-            if (config.Songs == null || config.Songs.Count == 0)
-            {
-                config.Songs = PresetSongs.GetDefaultSongs();
-                config.SelectedSongId = config.Songs[0].Id;
-                Save(config);
-            }
-            else if (string.IsNullOrEmpty(config.SelectedSongId))
-            {
-                config.SelectedSongId = config.Songs[0].Id;
-            }
-
-            // Self-heal & sync any newly added built-in presets into existing user config
-            bool healed = RepairCorruptedPresets(config);
-            bool synced = EnsureNewBuiltinPresets(config);
-            if (healed || synced)
-            {
-                Save(config);
-            }
-
-            return config;
+            return added;
         }
 
         private static bool EnsureNewBuiltinPresets(AppConfig config)
@@ -156,18 +244,56 @@ namespace AutoInstrumentPlayer.Storage
             return changed;
         }
 
+        /// <summary>
+        /// Crash-safe atomic save: writes with WriteThrough to .tmp, backs up previous valid file,
+        /// then atomically replaces config.json so abrupt Windows reboots can NEVER zero out user songs.
+        /// </summary>
         public static void Save(AppConfig config)
         {
             if (config == null) return;
-            try
+            lock (FileLock)
             {
-                string path = GetConfigFilePath();
-                string json = Serializer.Serialize(config);
-                File.WriteAllText(path, json, Encoding.UTF8);
-            }
-            catch
-            {
-                // Non-fatal persistence error
+                try
+                {
+                    string dir = GetDataDirectory();
+                    string path = Path.Combine(dir, "config.json");
+                    string tmpPath = Path.Combine(dir, "config.json.tmp");
+                    string backupPath = Path.Combine(dir, "config.backup.json");
+
+                    string json = Serializer.Serialize(config);
+                    byte[] bytes = Encoding.UTF8.GetBytes(json);
+
+                    // Flush directly to disk so reboot/power-loss won't leave a 0-byte file
+                    using (FileStream fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                        fs.Flush(true);
+                    }
+
+                    if (File.Exists(path))
+                    {
+                        try
+                        {
+                            File.Replace(tmpPath, path, backupPath, true);
+                            return;
+                        }
+                        catch
+                        {
+                            // Fallback if File.Replace fails across unusual filesystems
+                            try { File.Copy(path, backupPath, true); } catch { }
+                            File.Delete(path);
+                            File.Move(tmpPath, path);
+                            return;
+                        }
+                    }
+
+                    File.Move(tmpPath, path);
+                    try { File.Copy(path, backupPath, true); } catch { }
+                }
+                catch
+                {
+                    // Non-fatal persistence error
+                }
             }
         }
 
