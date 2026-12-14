@@ -120,11 +120,23 @@ namespace AutoInstrumentPlayer.Storage
                 {
                     config.KeyBindings.ToggleHudHotkey = "F6";
                 }
+                if (string.IsNullOrWhiteSpace(config.KeyBindings.SpeedDownHotkey))
+                {
+                    config.KeyBindings.SpeedDownHotkey = "F11";
+                }
+                if (string.IsNullOrWhiteSpace(config.KeyBindings.SpeedUpHotkey))
+                {
+                    config.KeyBindings.SpeedUpHotkey = "F12";
+                }
                 if (config.KeyBindings.NoteKeys == null || config.KeyBindings.NoteKeys.Length != 8)
                 {
                     config.KeyBindings.NoteKeys = new string[] { "Z", "X", "C", "V", "B", "N", "M", "," };
                 }
                 if (config.Settings == null) config.Settings = new PlaybackSettings();
+                if (config.Settings.HudOpacity < 0.35 || config.Settings.HudOpacity > 1.0)
+                {
+                    config.Settings.HudOpacity = 0.94;
+                }
                 if (config.Songs == null || config.Songs.Count == 0)
                 {
                     config.Songs = PresetSongs.GetDefaultSongs();
@@ -303,21 +315,56 @@ namespace AutoInstrumentPlayer.Storage
             File.WriteAllText(filePath, json, Encoding.UTF8);
         }
 
-        public static SongEntry ImportSongJson(string filePath)
+        public static void ExportSongPackJson(List<SongEntry> songs, string packName, string filePath)
+        {
+            SongPackBundle pack = new SongPackBundle();
+            pack.PackName = string.IsNullOrWhiteSpace(packName) ? "韵律笛手歌单包" : packName;
+            pack.Version = AutoInstrumentPlayer.Engine.UpdateChecker.CurrentVersion;
+            pack.Songs = songs ?? new List<SongEntry>();
+            string json = Serializer.Serialize(pack);
+            File.WriteAllText(filePath, json, Encoding.UTF8);
+        }
+
+        public static List<SongEntry> ImportSongsFromJson(string filePath)
         {
             string json = File.ReadAllText(filePath, Encoding.UTF8);
-            SongEntry song = Serializer.Deserialize<SongEntry>(json);
-            if (song == null || string.IsNullOrEmpty(song.ScoreText))
+            List<SongEntry> results = new List<SongEntry>();
+
+            // First try SongPackBundle (multi-song playlist pack)
+            try
+            {
+                SongPackBundle pack = Serializer.Deserialize<SongPackBundle>(json);
+                if (pack != null && pack.Songs != null && pack.Songs.Count > 0)
+                {
+                    for (int i = 0; i < pack.Songs.Count; i++)
+                    {
+                        SongEntry s = pack.Songs[i];
+                        if (s == null || string.IsNullOrWhiteSpace(s.ScoreText)) continue;
+                        s.Id = Guid.NewGuid().ToString("N");
+                        if (string.IsNullOrWhiteSpace(s.Name)) s.Name = "导入曲谱 " + (i + 1);
+                        if (string.IsNullOrWhiteSpace(s.Category)) s.Category = "歌单导入";
+                        if (s.Bpm < 20 || s.Bpm > 360) s.Bpm = 80;
+                        results.Add(s);
+                    }
+                    if (results.Count > 0) return results;
+                }
+            }
+            catch { }
+
+            // Fallback: single SongEntry JSON
+            SongEntry single = Serializer.Deserialize<SongEntry>(json);
+            if (single == null || string.IsNullOrEmpty(single.ScoreText))
             {
                 throw new InvalidDataException("JSON 文件格式无效或曲谱内容为空。");
             }
-            song.Id = Guid.NewGuid().ToString("N");
-            if (string.IsNullOrWhiteSpace(song.Name))
+            single.Id = Guid.NewGuid().ToString("N");
+            if (string.IsNullOrWhiteSpace(single.Name))
             {
-                song.Name = Path.GetFileNameWithoutExtension(filePath);
+                single.Name = Path.GetFileNameWithoutExtension(filePath);
             }
-            if (song.Bpm < 20 || song.Bpm > 360) song.Bpm = 80;
-            return song;
+            if (single.Bpm < 20 || single.Bpm > 360) single.Bpm = 80;
+            results.Add(single);
+            return results;
         }
     }
 }

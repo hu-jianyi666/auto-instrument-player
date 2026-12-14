@@ -28,6 +28,8 @@ namespace AutoInstrumentPlayer.Engine
         private const int HOTKEY_ID_PREV = 9003;
         private const int HOTKEY_ID_NEXT = 9004;
         private const int HOTKEY_ID_TOGGLE_HUD = 9005;
+        private const int HOTKEY_ID_SPEED_DOWN = 9006;
+        private const int HOTKEY_ID_SPEED_UP = 9007;
 
         private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -83,6 +85,8 @@ namespace AutoInstrumentPlayer.Engine
         private volatile ushort _prevSongVk = 0x76;  // F7
         private volatile ushort _nextSongVk = 0x77;  // F8
         private volatile ushort _toggleHudVk = 0x75; // F6
+        private volatile ushort _speedDownVk = 0x7A; // F11
+        private volatile ushort _speedUpVk = 0x7B;   // F12
         private volatile bool _escEmergencyStop = true;
         public volatile bool IsPausedForKeyCapture = false;
 
@@ -91,6 +95,8 @@ namespace AutoInstrumentPlayer.Engine
         public event Action PrevSongPressed;
         public event Action NextSongPressed;
         public event Action ToggleHudPressed;
+        public event Action SpeedDownPressed;
+        public event Action SpeedUpPressed;
         public event Action EscPressed;
 
         public bool IsHookInstalled
@@ -153,13 +159,15 @@ namespace AutoInstrumentPlayer.Engine
             ReregisterSystemHotkeys();
         }
 
-        public void UpdateHotkeys(string playPause, string stop, string prevSong, string nextSong, string toggleHud, bool escStop)
+        public void UpdateHotkeys(string playPause, string stop, string prevSong, string nextSong, string toggleHud, string speedDown, string speedUp, bool escStop)
         {
             _playPauseVk = ScoreParser.ParseVirtualKey(playPause);
             _stopVk = ScoreParser.ParseVirtualKey(stop);
             _prevSongVk = ScoreParser.ParseVirtualKey(prevSong);
             _nextSongVk = ScoreParser.ParseVirtualKey(nextSong);
             _toggleHudVk = ScoreParser.ParseVirtualKey(toggleHud);
+            _speedDownVk = ScoreParser.ParseVirtualKey(speedDown);
+            _speedUpVk = ScoreParser.ParseVirtualKey(speedUp);
             _escEmergencyStop = escStop;
 
             ReregisterSystemHotkeys();
@@ -177,6 +185,8 @@ namespace AutoInstrumentPlayer.Engine
             if (_prevSongVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_PREV, MOD_NOREPEAT, _prevSongVk)) ok++;
             if (_nextSongVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_NEXT, MOD_NOREPEAT, _nextSongVk)) ok++;
             if (_toggleHudVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_TOGGLE_HUD, MOD_NOREPEAT, _toggleHudVk)) ok++;
+            if (_speedDownVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_SPEED_DOWN, MOD_NOREPEAT, _speedDownVk)) ok++;
+            if (_speedUpVk != 0 && RegisterHotKey(_windowHandle, HOTKEY_ID_SPEED_UP, MOD_NOREPEAT, _speedUpVk)) ok++;
             _registeredCount = ok;
         }
 
@@ -188,6 +198,8 @@ namespace AutoInstrumentPlayer.Engine
             try { UnregisterHotKey(_windowHandle, HOTKEY_ID_PREV); } catch { }
             try { UnregisterHotKey(_windowHandle, HOTKEY_ID_NEXT); } catch { }
             try { UnregisterHotKey(_windowHandle, HOTKEY_ID_TOGGLE_HUD); } catch { }
+            try { UnregisterHotKey(_windowHandle, HOTKEY_ID_SPEED_DOWN); } catch { }
+            try { UnregisterHotKey(_windowHandle, HOTKEY_ID_SPEED_UP); } catch { }
             _registeredCount = 0;
         }
 
@@ -219,6 +231,16 @@ namespace AutoInstrumentPlayer.Engine
                 else if (id == HOTKEY_ID_TOGGLE_HUD)
                 {
                     TryFireHotkey(_toggleHudVk);
+                    handled = true;
+                }
+                else if (id == HOTKEY_ID_SPEED_DOWN)
+                {
+                    TryFireHotkey(_speedDownVk);
+                    handled = true;
+                }
+                else if (id == HOTKEY_ID_SPEED_UP)
+                {
+                    TryFireHotkey(_speedUpVk);
                     handled = true;
                 }
             }
@@ -256,6 +278,8 @@ namespace AutoInstrumentPlayer.Engine
             bool prevPrev = false;
             bool prevNext = false;
             bool prevHud = false;
+            bool prevSpdDown = false;
+            bool prevSpdUp = false;
             bool prevEsc = false;
 
             while (_pollRunning)
@@ -269,6 +293,8 @@ namespace AutoInstrumentPlayer.Engine
                         ushort vkPrev = _prevSongVk;
                         ushort vkNext = _nextSongVk;
                         ushort vkHud = _toggleHudVk;
+                        ushort vkSpdDown = _speedDownVk;
+                        ushort vkSpdUp = _speedUpVk;
                         bool escOn = _escEmergencyStop;
 
                         bool downPlay = IsKeyDownNow(vkPlay);
@@ -290,6 +316,14 @@ namespace AutoInstrumentPlayer.Engine
                         bool downHud = IsKeyDownNow(vkHud);
                         if (downHud && !prevHud) TryFireHotkey(vkHud);
                         prevHud = downHud;
+
+                        bool downSpdDown = IsKeyDownNow(vkSpdDown);
+                        if (downSpdDown && !prevSpdDown) TryFireHotkey(vkSpdDown);
+                        prevSpdDown = downSpdDown;
+
+                        bool downSpdUp = IsKeyDownNow(vkSpdUp);
+                        if (downSpdUp && !prevSpdUp) TryFireHotkey(vkSpdUp);
+                        prevSpdUp = downSpdUp;
 
                         if (escOn)
                         {
@@ -323,6 +357,8 @@ namespace AutoInstrumentPlayer.Engine
                    vk == _prevSongVk ||
                    vk == _nextSongVk ||
                    vk == _toggleHudVk ||
+                   vk == _speedDownVk ||
+                   vk == _speedUpVk ||
                    (_escEmergencyStop && vk == 0x1B);
         }
 
@@ -363,6 +399,14 @@ namespace AutoInstrumentPlayer.Engine
             else if (vk == _toggleHudVk && ToggleHudPressed != null)
             {
                 DispatchAsync(ToggleHudPressed);
+            }
+            else if (vk == _speedDownVk && SpeedDownPressed != null)
+            {
+                DispatchAsync(SpeedDownPressed);
+            }
+            else if (vk == _speedUpVk && SpeedUpPressed != null)
+            {
+                DispatchAsync(SpeedUpPressed);
             }
             else if (_escEmergencyStop && vk == 0x1B && EscPressed != null)
             {

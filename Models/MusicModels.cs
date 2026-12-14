@@ -85,6 +85,7 @@ namespace AutoInstrumentPlayer.Models
         public double StartBeat;
         public string RawToken;
         public int LineNumber;
+        public string LyricLine;
 
         public ScoreEvent()
         {
@@ -146,6 +147,12 @@ namespace AutoInstrumentPlayer.Models
         public int Bpm { get; set; }
         public string ScoreText { get; set; }
         public string Notes { get; set; }
+        public bool IsFavorite { get; set; }
+
+        public string StarGlyph
+        {
+            get { return IsFavorite ? "★" : "☆"; }
+        }
 
         public SongEntry()
         {
@@ -167,6 +174,8 @@ namespace AutoInstrumentPlayer.Models
         public string PrevSongHotkey { get; set; }
         public string NextSongHotkey { get; set; }
         public string ToggleHudHotkey { get; set; }
+        public string SpeedDownHotkey { get; set; }
+        public string SpeedUpHotkey { get; set; }
         public bool EscEmergencyStop { get; set; }
 
         public KeyBindingConfig()
@@ -177,6 +186,8 @@ namespace AutoInstrumentPlayer.Models
             PrevSongHotkey = "F7";
             NextSongHotkey = "F8";
             ToggleHudHotkey = "F6";
+            SpeedDownHotkey = "F11";
+            SpeedUpHotkey = "F12";
             EscEmergencyStop = true;
         }
     }
@@ -201,6 +212,11 @@ namespace AutoInstrumentPlayer.Models
         public bool AlwaysOnTop { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
         public bool AutoCheckUpdates { get; set; }
+        public bool AutoPauseOnFocusChange { get; set; }
+        public bool HudClickThrough { get; set; }
+        public double HudOpacity { get; set; }
+        public double HudLeft { get; set; }
+        public double HudTop { get; set; }
 
         public PlaybackSettings()
         {
@@ -222,6 +238,11 @@ namespace AutoInstrumentPlayer.Models
             AlwaysOnTop = false;
             MinimizeToTrayOnClose = true;
             AutoCheckUpdates = true;
+            AutoPauseOnFocusChange = false;
+            HudClickThrough = false;
+            HudOpacity = 0.94;
+            HudLeft = -1;
+            HudTop = 24;
         }
     }
 
@@ -251,6 +272,7 @@ namespace AutoInstrumentPlayer.Models
         public double ProgressRatio;
         public string CurrentNoteDisplay;
         public string UpcomingNotesDisplay;
+        public string CurrentLyric;
         public bool LeftMouseDown;
         public bool MiddleMouseDown;
         public bool RightMouseDown;
@@ -263,7 +285,22 @@ namespace AutoInstrumentPlayer.Models
             SongName = "";
             CurrentNoteDisplay = "-";
             UpcomingNotesDisplay = "";
+            CurrentLyric = "";
             ActiveKeySlots = new List<int>();
+        }
+    }
+
+    public class SongPackBundle
+    {
+        public string PackName { get; set; }
+        public string Version { get; set; }
+        public List<SongEntry> Songs { get; set; }
+
+        public SongPackBundle()
+        {
+            PackName = "韵律笛手歌单包";
+            Version = "2.0.0";
+            Songs = new List<SongEntry>();
         }
     }
 }

@@ -20,10 +20,17 @@ namespace AutoInstrumentPlayer.Engine
             string[] lines = scoreText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
             double currentBeat = 0.0;
             int eventIndex = 0;
+            string activeLyric = "";
 
             for (int lineIdx = 0; lineIdx < lines.Length; lineIdx++)
             {
                 string rawLine = lines[lineIdx];
+                string extractedLyric = TryExtractLyricComment(rawLine);
+                if (!string.IsNullOrEmpty(extractedLyric))
+                {
+                    activeLyric = extractedLyric;
+                }
+
                 string line = StripComments(rawLine).Trim();
                 if (string.IsNullOrEmpty(line))
                 {
@@ -96,6 +103,7 @@ namespace AutoInstrumentPlayer.Engine
                             chordEvt.StartBeat = currentBeat;
                             chordEvt.Beats = beats;
                             chordEvt.LineNumber = lineIdx + 1;
+                            chordEvt.LyricLine = activeLyric;
                             chordEvt.RawToken = "(" + inner + ")" + durSuffix;
 
                             string[] chordTokens = inner.Split(new char[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
@@ -134,6 +142,7 @@ namespace AutoInstrumentPlayer.Engine
                         evt.Index = eventIndex++;
                         evt.StartBeat = currentBeat;
                         evt.LineNumber = lineIdx + 1;
+                        evt.LyricLine = activeLyric;
                         result.Events.Add(evt);
                         currentBeat += evt.Beats;
                     }
@@ -146,6 +155,115 @@ namespace AutoInstrumentPlayer.Engine
 
             result.TotalBeats = currentBeat;
             return result;
+        }
+
+        private static string TryExtractLyricComment(string rawLine)
+        {
+            if (string.IsNullOrWhiteSpace(rawLine)) return "";
+            string trimmed = rawLine.Trim();
+            if (!trimmed.StartsWith("//")) return "";
+            string text = trimmed.Substring(2).Trim();
+            if (string.IsNullOrEmpty(text)) return "";
+            if (text.StartsWith("《") || text.StartsWith("说明") || text.StartsWith("由 MIDI") ||
+                text.StartsWith("在此处") || text.StartsWith("Part ") || text.StartsWith("1.") ||
+                text.StartsWith("2.") || text.StartsWith("3.") || text.StartsWith("4.") ||
+                text.StartsWith("中音段") || text.StartsWith("高音段"))
+            {
+                return "";
+            }
+            return text;
+        }
+
+        /// <summary>
+        /// Transposes all notes in a Jianpu score text by the specified semitone delta (e.g. +12, -12, +1, -1)
+        /// while preserving comments, @directives, brackets, chords, barlines, and rhythm suffixes!
+        /// </summary>
+        public static string TransposeScoreText(string scoreText, int semitoneDelta)
+        {
+            if (string.IsNullOrEmpty(scoreText) || semitoneDelta == 0) return scoreText;
+            string[] lines = scoreText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            StringBuilder output = new StringBuilder();
+
+            for (int li = 0; li < lines.Length; li++)
+            {
+                if (li > 0) output.Append('\n');
+                string rawLine = lines[li];
+                string trimmed = rawLine.TrimStart();
+                if (trimmed.StartsWith("//") || trimmed.StartsWith(";") || trimmed.StartsWith("@"))
+                {
+                    output.Append(rawLine);
+                    continue;
+                }
+
+                // Preserve trailing comment if present
+                string codePart = rawLine;
+                string commentPart = "";
+                int searchFrom = 0;
+                while (searchFrom < rawLine.Length)
+                {
+                    int cIdx = rawLine.IndexOf("//", searchFrom, StringComparison.Ordinal);
+                    if (cIdx < 0) break;
+                    if (cIdx == 0 || char.IsWhiteSpace(rawLine[cIdx - 1]))
+                    {
+                        codePart = rawLine.Substring(0, cIdx);
+                        commentPart = rawLine.Substring(cIdx);
+                        break;
+                    }
+                    searchFrom = cIdx + 2;
+                }
+
+                int pos = 0;
+                while (pos < codePart.Length)
+                {
+                    char c = codePart[pos];
+                    if (char.IsWhiteSpace(c) || c == '[' || c == ']' || c == '(' || c == ')' || c == '|')
+                    {
+                        output.Append(c);
+                        pos++;
+                        continue;
+                    }
+
+                    // Standalone extend '-'
+                    if (c == '-' && (pos + 1 >= codePart.Length || !IsNoteStartAfterSign(codePart[pos + 1])))
+                    {
+                        output.Append(c);
+                        pos++;
+                        continue;
+                    }
+
+                    int start = pos;
+                    while (pos < codePart.Length)
+                    {
+                        char ch = codePart[pos];
+                        if (char.IsWhiteSpace(ch) || ch == '[' || ch == ']' || ch == '(' || ch == ')' || ch == '|') break;
+                        pos++;
+                    }
+                    string tok = codePart.Substring(start, pos - start);
+                    int splitIdx = FindDurationSplitIndex(tok);
+                    string pitchPart = tok.Substring(0, splitIdx);
+                    string durPart = tok.Substring(splitIdx);
+
+                    NotePitch np;
+                    string warn;
+                    if (TryParseSingleNotePitch(pitchPart, out np, out warn) && !np.IsRest)
+                    {
+                        int shiftedMidi = np.ToMidiNote() + semitoneDelta;
+                        while (shiftedMidi < 48) shiftedMidi += 12;
+                        while (shiftedMidi > 84) shiftedMidi -= 12;
+                        NotePitch shifted = FromMidiNote(shiftedMidi);
+                        output.Append(shifted.ToAsciiToken());
+                        output.Append(durPart);
+                    }
+                    else
+                    {
+                        output.Append(tok);
+                    }
+                }
+
+                output.Append(commentPart);
+            }
+
+            return output.ToString();
         }
 
         private static bool IsNoteStartAfterSign(char nextChar)

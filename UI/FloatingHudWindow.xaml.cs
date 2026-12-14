@@ -15,13 +15,22 @@ namespace AutoInstrumentPlayer.UI
         private const uint WDA_NONE = 0x00000000;
         private const uint WDA_MONITOR = 0x00000001;
         private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TRANSPARENT = 0x00000020;
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
         private bool _isSyncing = false;
         private bool _obsDwmHide = false;
+        private bool _clickThrough = false;
         private string _playHotkey = "F9";
         private string _stopHotkey = "F10";
         private string _prevHotkey = "F7";
@@ -34,6 +43,9 @@ namespace AutoInstrumentPlayer.UI
         public event Action NextSongRequested;
         public event Action PlayPauseRequested;
         public event Action StopRequested;
+        public event Action<bool> ClickThroughToggled;
+        public event Action<double> SeekRequested;
+        public event Action<double, double> PositionChanged;
 
         public bool IsObsDwmHidden
         {
@@ -48,15 +60,83 @@ namespace AutoInstrumentPlayer.UI
             SourceInitialized += delegate
             {
                 ApplyCaptureExclusion(_obsDwmHide);
+                ApplyClickThrough(_clickThrough);
             };
+        }
+
+        public void RestorePosition(double savedLeft, double savedTop)
+        {
+            double vLeft = SystemParameters.VirtualScreenLeft;
+            double vTop = SystemParameters.VirtualScreenTop;
+            double vRight = vLeft + SystemParameters.VirtualScreenWidth;
+            double vBottom = vTop + SystemParameters.VirtualScreenHeight;
+
+            if (savedLeft >= vLeft - 20 && savedLeft <= vRight - 80 && savedTop >= vTop - 10 && savedTop <= vBottom - 40)
+            {
+                Left = savedLeft;
+                Top = savedTop;
+            }
+            else
+            {
+                Left = Math.Max(40, (SystemParameters.WorkArea.Width - Width) / 2);
+                Top = 24;
+            }
+        }
+
+        public void SetHudOpacity(double opacity)
+        {
+            Opacity = Math.Max(0.35, Math.Min(1.0, opacity));
+        }
+
+        public void SetClickThrough(bool enabled)
+        {
+            _clickThrough = enabled;
+            ApplyClickThrough(enabled);
+            BtnHudClickThrough.Background = new SolidColorBrush(enabled ? Color.FromRgb(180, 83, 9) : Color.FromRgb(22, 31, 46));
+            BtnHudClickThrough.BorderBrush = new SolidColorBrush(enabled ? Color.FromRgb(245, 158, 11) : Color.FromRgb(42, 58, 82));
+            BtnHudClickThrough.Foreground = new SolidColorBrush(enabled ? Colors.White : Color.FromRgb(148, 163, 184));
+            RefreshFooterHint();
+        }
+
+        private void ApplyClickThrough(bool enabled)
+        {
+            WindowInteropHelper helper = new WindowInteropHelper(this);
+            if (helper.Handle == IntPtr.Zero) return;
+            int ex = GetWindowLong(helper.Handle, GWL_EXSTYLE);
+            if (enabled) ex |= WS_EX_TRANSPARENT;
+            else ex &= ~WS_EX_TRANSPARENT;
+            SetWindowLong(helper.Handle, GWL_EXSTYLE, ex);
         }
 
         private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ButtonState == MouseButtonState.Pressed)
             {
-                try { DragMove(); } catch { }
+                try
+                {
+                    DragMove();
+                    if (PositionChanged != null) PositionChanged(Left, Top);
+                }
+                catch { }
             }
+        }
+
+        private void BtnHudClickThrough_Click(object sender, RoutedEventArgs e)
+        {
+            bool next = !_clickThrough;
+            SetClickThrough(next);
+            if (ClickThroughToggled != null) ClickThroughToggled(next);
+        }
+
+        private void HudProgressHitArea_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            double width = HudProgressHitArea.ActualWidth;
+            if (width <= 1) return;
+            Point pt = e.GetPosition(HudProgressHitArea);
+            double ratio = Math.Max(0.0, Math.Min(1.0, pt.X / width));
+            HudProgress.Value = ratio;
+            if (SeekRequested != null) SeekRequested(ratio);
         }
 
         private void BtnClose_Click(object sender, RoutedEventArgs e)
@@ -167,7 +247,7 @@ namespace AutoInstrumentPlayer.UI
 
         private void RefreshFooterHint()
         {
-            string extra = _obsDwmHide ? " · OBS隐身" : " · 拖拽";
+            string extra = _clickThrough ? " · 已穿透" : (_obsDwmHide ? " · OBS隐身" : " · 拖拽");
             TxtHotkeyHint.Text = string.Format(
                 "{0}播/停 · {1}停 · {2}/{3}切 · {4}隐{5}",
                 _playHotkey, _stopHotkey, _prevHotkey, _nextHotkey, _toggleHudHotkey, extra);
@@ -178,7 +258,16 @@ namespace AutoInstrumentPlayer.UI
             if (snap == null) return;
 
             TxtCurrentNote.Text = string.IsNullOrEmpty(snap.CurrentNoteDisplay) ? "-" : snap.CurrentNoteDisplay;
-            TxtUpcoming.Text = string.IsNullOrEmpty(snap.UpcomingNotesDisplay) ? "" : "下接: " + snap.UpcomingNotesDisplay;
+            if (!string.IsNullOrEmpty(snap.CurrentLyric))
+            {
+                TxtUpcoming.Text = "♪ " + snap.CurrentLyric;
+                TxtUpcoming.Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240));
+            }
+            else
+            {
+                TxtUpcoming.Text = string.IsNullOrEmpty(snap.UpcomingNotesDisplay) ? "" : "下接: " + snap.UpcomingNotesDisplay;
+                TxtUpcoming.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+            }
             HudProgress.Value = snap.ProgressRatio;
 
             if (snap.State == PlaybackState.Playing)

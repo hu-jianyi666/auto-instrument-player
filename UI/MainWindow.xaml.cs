@@ -33,6 +33,8 @@ namespace AutoInstrumentPlayer.UI
         private ReleaseUpdateInfo _latestUpdateInfo;
 
         private bool _isLoadingUi = true;
+        private bool _isSeekingDeck = false;
+        private string _activeFilter = "ALL";
         private bool _manualPreviewLeft = false;
         private bool _manualPreviewMiddle = false;
         private bool _manualPreviewRight = false;
@@ -56,12 +58,15 @@ namespace AutoInstrumentPlayer.UI
             RefreshSongList(_config.SelectedSongId);
 
             _engine.StatusChanged += Engine_StatusChanged;
+            _engine.FocusAutoPaused += Engine_FocusAutoPaused;
 
             _hotkeys.PlayPausePressed += Hotkey_PlayPause;
             _hotkeys.StopPressed += Hotkey_Stop;
             _hotkeys.PrevSongPressed += Hotkey_PrevSong;
             _hotkeys.NextSongPressed += Hotkey_NextSong;
             _hotkeys.ToggleHudPressed += Hotkey_ToggleHud;
+            _hotkeys.SpeedDownPressed += Hotkey_SpeedDown;
+            _hotkeys.SpeedUpPressed += Hotkey_SpeedUp;
             _hotkeys.EscPressed += Hotkey_EscEmergencyStop;
             ApplyHotkeysToManager();
             _hotkeys.Install();
@@ -149,6 +154,7 @@ namespace AutoInstrumentPlayer.UI
                 System.Windows.Forms.ContextMenuStrip menu = new System.Windows.Forms.ContextMenuStrip();
                 menu.Items.Add("打开主界面", null, delegate { Dispatcher.BeginInvoke(new Action(RestoreFromTray)); });
                 menu.Items.Add("显示 / 隐藏悬浮条", null, delegate { Hotkey_ToggleHud(); });
+                menu.Items.Add("解除悬浮条鼠标穿透", null, delegate { Dispatcher.BeginInvoke(new Action(UnlockHudClickThrough)); });
                 menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
                 menu.Items.Add("开始 / 暂停演奏", null, delegate { Hotkey_PlayPause(); });
                 menu.Items.Add("停止演奏", null, delegate { Hotkey_Stop(); });
@@ -285,7 +291,7 @@ namespace AutoInstrumentPlayer.UI
                 "NUMPAD0", "NUMPAD1", "NUMPAD2", "NUMPAD3", "NUMPAD4", "NUMPAD5", "NUMPAD6", "NUMPAD7", "NUMPAD8", "NUMPAD9"
             };
 
-            ComboBox[] combos = new ComboBox[] { CmbPlayPauseHotkey, CmbStopHotkey, CmbPrevHotkey, CmbNextHotkey, CmbToggleHudHotkey };
+            ComboBox[] combos = new ComboBox[] { CmbPlayPauseHotkey, CmbStopHotkey, CmbPrevHotkey, CmbNextHotkey, CmbToggleHudHotkey, CmbSpeedDownHotkey, CmbSpeedUpHotkey };
             for (int c = 0; c < combos.Length; c++)
             {
                 combos[c].Items.Clear();
@@ -495,9 +501,15 @@ namespace AutoInstrumentPlayer.UI
                 CmbPrevHotkey.SelectedItem = k.PrevSongHotkey;
                 CmbNextHotkey.SelectedItem = k.NextSongHotkey;
                 CmbToggleHudHotkey.SelectedItem = k.ToggleHudHotkey;
+                CmbSpeedDownHotkey.SelectedItem = k.SpeedDownHotkey;
+                CmbSpeedUpHotkey.SelectedItem = k.SpeedUpHotkey;
                 ChkEscStop.IsChecked = k.EscEmergencyStop;
+                ChkAutoPauseFocus.IsChecked = s.AutoPauseOnFocusChange;
                 ChkMinimizeToTray.IsChecked = s.MinimizeToTrayOnClose;
                 ChkAutoCheckUpdate.IsChecked = s.AutoCheckUpdates;
+                SldHudOpacity.Value = Math.Max(0.40, Math.Min(1.0, s.HudOpacity));
+                TxtHudOpacityLabel.Text = string.Format("悬浮条透明度 {0}%", (int)Math.Round(SldHudOpacity.Value * 100));
+                ChkHudClickThrough.IsChecked = s.HudClickThrough;
                 BtnCheckUpdate.Content = "☁ v" + UpdateChecker.CurrentVersion;
 
                 for (int i = 0; i < 8; i++)
@@ -581,12 +593,30 @@ namespace AutoInstrumentPlayer.UI
             for (int i = 0; i < _config.Songs.Count; i++)
             {
                 SongEntry song = _config.Songs[i];
+                if (_activeFilter == "FAV" && !song.IsFavorite) continue;
+                if (_activeFilter == "CUSTOM" && song.Id != null && song.Id.StartsWith("preset-")) continue;
+
                 if (string.IsNullOrEmpty(query) ||
                     (song.Name != null && song.Name.ToLowerInvariant().Contains(query)) ||
                     (song.Category != null && song.Category.ToLowerInvariant().Contains(query)))
                 {
                     filtered.Add(song);
                 }
+            }
+
+            // Sort favorites first when viewing ALL
+            if (_activeFilter == "ALL")
+            {
+                List<SongEntry> favs = new List<SongEntry>();
+                List<SongEntry> rest = new List<SongEntry>();
+                for (int i = 0; i < filtered.Count; i++)
+                {
+                    if (filtered[i].IsFavorite) favs.Add(filtered[i]);
+                    else rest.Add(filtered[i]);
+                }
+                filtered.Clear();
+                filtered.AddRange(favs);
+                filtered.AddRange(rest);
             }
 
             _isLoadingUi = true;
@@ -815,6 +845,52 @@ namespace AutoInstrumentPlayer.UI
             }));
         }
 
+        private void Hotkey_SpeedDown()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate { AdjustSpeedByDelta(-0.05); }));
+        }
+
+        private void Hotkey_SpeedUp()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate { AdjustSpeedByDelta(0.05); }));
+        }
+
+        private void AdjustSpeedByDelta(double delta)
+        {
+            if (_config == null) return;
+            double next = Math.Round(Math.Max(0.5, Math.Min(2.0, _config.Settings.SpeedMultiplier + delta)), 2);
+            _isLoadingUi = true;
+            SldSpeed.Value = next;
+            _config.Settings.SpeedMultiplier = next;
+            TxtSpeedLabel.Text = string.Format(CultureInfo.InvariantCulture, "倍速 {0:0.00}x", next);
+            _isLoadingUi = false;
+            ReparseEditorScore();
+            ConfigStore.Save(_config);
+            TxtPlaybackBanner.Text = string.Format(CultureInfo.InvariantCulture, "⚡ 实时倍速已调至 {0:0.00}x", next);
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+        }
+
+        private void Engine_FocusAutoPaused(string message)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                TxtPlaybackBanner.Text = "🛡 " + message;
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+            }));
+        }
+
+        private void UnlockHudClickThrough()
+        {
+            if (_config == null) return;
+            _isLoadingUi = true;
+            _config.Settings.HudClickThrough = false;
+            ChkHudClickThrough.IsChecked = false;
+            _isLoadingUi = false;
+            if (_hudWindow != null) _hudWindow.SetClickThrough(false);
+            ConfigStore.Save(_config);
+            TxtPlaybackBanner.Text = "✓ 已解除悬浮条鼠标穿透锁定";
+        }
+
         private void SwitchSongByOffset(int delta)
         {
             if (_config.Songs.Count == 0) return;
@@ -873,9 +949,19 @@ namespace AutoInstrumentPlayer.UI
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                DeckProgress.Value = snap.ProgressRatio;
+                if (!_isSeekingDeck)
+                {
+                    SldDeckSeek.Value = snap.ProgressRatio;
+                }
                 TxtDeckCurrentNote.Text = "当前: " + (string.IsNullOrEmpty(snap.CurrentNoteDisplay) ? "-" : snap.CurrentNoteDisplay);
-                TxtDeckUpcoming.Text = string.IsNullOrEmpty(snap.UpcomingNotesDisplay) ? "" : "下接: " + snap.UpcomingNotesDisplay;
+                if (!string.IsNullOrEmpty(snap.CurrentLyric))
+                {
+                    TxtDeckUpcoming.Text = "♪ " + snap.CurrentLyric + (string.IsNullOrEmpty(snap.UpcomingNotesDisplay) ? "" : "   |   下接: " + snap.UpcomingNotesDisplay);
+                }
+                else
+                {
+                    TxtDeckUpcoming.Text = string.IsNullOrEmpty(snap.UpcomingNotesDisplay) ? "" : "下接: " + snap.UpcomingNotesDisplay;
+                }
 
                 if (snap.State == PlaybackState.Playing)
                 {
@@ -961,6 +1047,172 @@ namespace AutoInstrumentPlayer.UI
             }
         }
 
+        private void BtnTranspose_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            int delta;
+            if (!int.TryParse(btn.Tag.ToString(), out delta) || delta == 0) return;
+
+            string original = TxtScoreEditor.Text ?? "";
+            if (string.IsNullOrWhiteSpace(original)) return;
+
+            string transposed = ScoreParser.TransposeScoreText(original, delta);
+            TxtScoreEditor.Text = transposed;
+            SaveCurrentSongEdits();
+            ReparseEditorScore();
+            ConfigStore.Save(_config);
+
+            string label = (delta == -12) ? "整体降 1 个八度" :
+                           (delta == 12) ? "整体升 1 个八度" :
+                           (delta > 0 ? string.Format("升 {0} 半音", delta) : string.Format("降 {0} 半音", -delta));
+            TxtPlaybackBanner.Text = "✓ 已完成移调：" + label + "（可点「♪ 笛声试听」检查音域）";
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+        }
+
+        private void SldDeckSeek_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            _isSeekingDeck = true;
+        }
+
+        private void SldDeckSeek_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            _isSeekingDeck = false;
+            PerformSeekByRatio(SldDeckSeek.Value);
+        }
+
+        private void PerformSeekByRatio(double ratio)
+        {
+            SaveCurrentSongEdits();
+            ReparseEditorScore();
+            if (_parsedScore == null || _parsedScore.Events.Count == 0) return;
+            string title = (_selectedSong != null) ? _selectedSong.Name : "当前曲谱";
+            _engine.SeekToRatio(title, _parsedScore, _config.KeyBindings, _config.Settings, ratio);
+        }
+
+        private void BtnFilter_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            _activeFilter = btn.Tag.ToString();
+
+            Style primary = (Style)FindResource("PrimaryButtonStyle");
+            Style normal = (Style)FindResource("ModernButtonStyle");
+            BtnFilterAll.Style = (_activeFilter == "ALL") ? primary : normal;
+            BtnFilterFav.Style = (_activeFilter == "FAV") ? primary : normal;
+            BtnFilterCustom.Style = (_activeFilter == "CUSTOM") ? primary : normal;
+
+            RefreshSongList(_selectedSong != null ? _selectedSong.Id : "");
+        }
+
+        private void BtnToggleFavoriteItem_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            string id = btn.Tag.ToString();
+            for (int i = 0; i < _config.Songs.Count; i++)
+            {
+                if (_config.Songs[i].Id == id)
+                {
+                    _config.Songs[i].IsFavorite = !_config.Songs[i].IsFavorite;
+                    ConfigStore.Save(_config);
+                    RefreshSongList(_selectedSong != null ? _selectedSong.Id : id);
+                    break;
+                }
+            }
+        }
+
+        private void Window_PreviewDragOver(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effects = DragDropEffects.Copy;
+                e.Handled = true;
+            }
+        }
+
+        private void Window_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null || files.Length == 0) return;
+            ImportFilesBatch(files);
+        }
+
+        private void ImportFilesBatch(string[] filePaths)
+        {
+            if (filePaths == null || filePaths.Length == 0) return;
+            SaveCurrentSongEdits();
+
+            int imported = 0;
+            int failed = 0;
+            string firstNewId = "";
+            StringBuilder errLog = new StringBuilder();
+
+            for (int i = 0; i < filePaths.Length; i++)
+            {
+                string fp = filePaths[i];
+                if (string.IsNullOrEmpty(fp) || !File.Exists(fp)) continue;
+                string ext = Path.GetExtension(fp).ToLowerInvariant();
+                try
+                {
+                    if (ext == ".mid" || ext == ".midi")
+                    {
+                        MidiImportResult res = MidiImporter.ImportMidiFile(fp);
+                        SongEntry song = new SongEntry();
+                        song.Name = res.SuggestedTitle + " (MIDI导入)";
+                        song.Category = "MIDI导入";
+                        song.Bpm = res.Bpm;
+                        song.Notes = string.Format("从 MIDI 导入：共 {0} 个旋律音符，自动移调 {1} 半音。", res.NoteCount, res.TransposeSemitones);
+                        song.ScoreText = res.ScoreText;
+                        _config.Songs.Insert(0, song);
+                        if (string.IsNullOrEmpty(firstNewId)) firstNewId = song.Id;
+                        imported++;
+                    }
+                    else if (ext == ".json")
+                    {
+                        List<SongEntry> songs = ConfigStore.ImportSongsFromJson(fp);
+                        for (int s = songs.Count - 1; s >= 0; s--)
+                        {
+                            _config.Songs.Insert(0, songs[s]);
+                            if (string.IsNullOrEmpty(firstNewId)) firstNewId = songs[s].Id;
+                            imported++;
+                        }
+                    }
+                    else if (ext == ".txt")
+                    {
+                        SongEntry song = new SongEntry();
+                        song.Name = Path.GetFileNameWithoutExtension(fp).Replace("-韵律笛手", "");
+                        song.Category = "文本导入";
+                        song.ScoreText = File.ReadAllText(fp, Encoding.UTF8);
+                        ParsedScore ps = ScoreParser.Parse(song.ScoreText, 88);
+                        song.Bpm = ps.Bpm;
+                        _config.Songs.Insert(0, song);
+                        if (string.IsNullOrEmpty(firstNewId)) firstNewId = song.Id;
+                        imported++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    if (errLog.Length < 200) errLog.AppendFormat("\n• {0}: {1}", Path.GetFileName(fp), ex.Message);
+                }
+            }
+
+            if (imported > 0)
+            {
+                ConfigStore.Save(_config);
+                RefreshSongList(firstNewId);
+                TxtPlaybackBanner.Text = string.Format("✓ 批量导入完成：成功 {0} 首{1}（已永久保存至 AppData）", imported, failed > 0 ? string.Format("，跳过 {0} 个", failed) : "");
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            }
+            if (failed > 0)
+            {
+                MessageBox.Show(string.Format("成功导入 {0} 首，{1} 个文件失败：{2}", imported, failed, errLog.ToString()), "批量导入结果", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void InsertTextAtCaret(string text)
         {
             int caret = TxtScoreEditor.CaretIndex;
@@ -1010,75 +1262,72 @@ namespace AutoInstrumentPlayer.UI
         private void BtnImportMidi_Click(object sender, RoutedEventArgs e)
         {
             OpenFileDialog dlg = new OpenFileDialog();
-            dlg.Title = "选择标准 MIDI (.mid) 曲谱文件";
+            dlg.Title = "批量选择标准 MIDI (.mid) 曲谱文件";
             dlg.Filter = "MIDI 文件 (*.mid;*.midi)|*.mid;*.midi|所有文件 (*.*)|*.*";
+            dlg.Multiselect = true;
             if (dlg.ShowDialog() != true) return;
-
-            try
-            {
-                MidiImportResult res = MidiImporter.ImportMidiFile(dlg.FileName);
-                SongEntry song = new SongEntry();
-                song.Name = res.SuggestedTitle + " (MIDI导入)";
-                song.Category = "MIDI导入";
-                song.Bpm = res.Bpm;
-                song.Notes = string.Format("从 MIDI 导入：共 {0} 个旋律音符，自动移调 {1} 半音适配游戏音域。", res.NoteCount, res.TransposeSemitones);
-                song.ScoreText = res.ScoreText;
-
-                _config.Songs.Insert(0, song);
-                ConfigStore.Save(_config);
-                RefreshSongList(song.Id);
-
-                MessageBox.Show(
-                    string.Format("MIDI 导入成功！\n提取主旋律 {0} 个音符，速度 {1} BPM。\n建议先点击「♪ 笛声试听」检查效果。", res.NoteCount, res.Bpm),
-                    "导入成功", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("MIDI 导入失败：" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            ImportFilesBatch(dlg.FileNames);
         }
 
         private void BtnImportFile_Click(object sender, RoutedEventArgs e)
         {
             OpenFileDialog dlg = new OpenFileDialog();
-            dlg.Title = "导入自定义曲谱 (JSON 或 TXT 简谱)";
-            dlg.Filter = "曲谱文件 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*";
+            dlg.Title = "批量导入曲谱 (支持多选 TXT / 单曲 JSON / 歌单包 JSON / MIDI)";
+            dlg.Filter = "曲谱文件 (*.txt;*.json;*.mid;*.midi)|*.txt;*.json;*.mid;*.midi|所有文件 (*.*)|*.*";
+            dlg.Multiselect = true;
             if (dlg.ShowDialog() != true) return;
-
-            try
-            {
-                SongEntry song;
-                if (dlg.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                {
-                    song = ConfigStore.ImportSongJson(dlg.FileName);
-                }
-                else
-                {
-                    song = new SongEntry();
-                    song.Name = Path.GetFileNameWithoutExtension(dlg.FileName);
-                    song.Category = "文本导入";
-                    song.Bpm = 84;
-                    song.ScoreText = File.ReadAllText(dlg.FileName, Encoding.UTF8);
-                    ParsedScore ps = ScoreParser.Parse(song.ScoreText, 84);
-                    song.Bpm = ps.Bpm;
-                }
-
-                _config.Songs.Insert(0, song);
-                ConfigStore.Save(_config);
-                RefreshSongList(song.Id);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("导入失败：" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            ImportFilesBatch(dlg.FileNames);
         }
 
         private void BtnExportSong_Click(object sender, RoutedEventArgs e)
         {
-            if (_selectedSong == null) return;
             SaveCurrentSongEdits();
+
+            MessageBoxResult choice = MessageBox.Show(
+                "请选择导出方式：\n\n• 点击【是】：打包导出全部「自定义 + 收藏」曲谱为一个分享歌单包 (.json)\n• 点击【否】：仅导出当前选中的单首曲谱 (.json / .txt)\n• 点击【取消】：返回",
+                "导出曲谱 / 分享歌单包",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (choice == MessageBoxResult.Cancel) return;
+
+            if (choice == MessageBoxResult.Yes)
+            {
+                List<SongEntry> packSongs = new List<SongEntry>();
+                for (int i = 0; i < _config.Songs.Count; i++)
+                {
+                    SongEntry s = _config.Songs[i];
+                    if (s.IsFavorite || s.Id == null || !s.Id.StartsWith("preset-"))
+                    {
+                        packSongs.Add(s);
+                    }
+                }
+                if (packSongs.Count == 0)
+                {
+                    packSongs.AddRange(_config.Songs);
+                }
+
+                SaveFileDialog packDlg = new SaveFileDialog();
+                packDlg.Title = "保存分享歌单包 JSON";
+                packDlg.Filter = "韵律笛手歌单包 (*.json)|*.json";
+                packDlg.FileName = string.Format("韵律笛手歌单包_{0}首", packSongs.Count);
+                if (packDlg.ShowDialog() != true) return;
+
+                try
+                {
+                    ConfigStore.ExportSongPackJson(packSongs, "韵律笛手分享歌单", packDlg.FileName);
+                    MessageBox.Show(string.Format("歌单包导出成功！共打包 {0} 首曲谱，群友直接把此文件拖进软件窗口即可一键全部导入！", packSongs.Count), "打包成功", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("导出失败：" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                return;
+            }
+
+            if (_selectedSong == null) return;
             SaveFileDialog dlg = new SaveFileDialog();
-            dlg.Title = "导出曲谱 JSON";
+            dlg.Title = "导出当前单曲";
             dlg.Filter = "曲谱 JSON (*.json)|*.json|纯文本简谱 (*.txt)|*.txt";
             dlg.FileName = SanitizeFileName(_selectedSong.Name);
             if (dlg.ShowDialog() != true) return;
@@ -1213,7 +1462,10 @@ namespace AutoInstrumentPlayer.UI
             if (CmbPrevHotkey.SelectedItem != null) _config.KeyBindings.PrevSongHotkey = CmbPrevHotkey.SelectedItem.ToString();
             if (CmbNextHotkey.SelectedItem != null) _config.KeyBindings.NextSongHotkey = CmbNextHotkey.SelectedItem.ToString();
             if (CmbToggleHudHotkey.SelectedItem != null) _config.KeyBindings.ToggleHudHotkey = CmbToggleHudHotkey.SelectedItem.ToString();
+            if (CmbSpeedDownHotkey.SelectedItem != null) _config.KeyBindings.SpeedDownHotkey = CmbSpeedDownHotkey.SelectedItem.ToString();
+            if (CmbSpeedUpHotkey.SelectedItem != null) _config.KeyBindings.SpeedUpHotkey = CmbSpeedUpHotkey.SelectedItem.ToString();
             _config.KeyBindings.EscEmergencyStop = (ChkEscStop.IsChecked == true);
+            _config.Settings.AutoPauseOnFocusChange = (ChkAutoPauseFocus.IsChecked == true);
             _config.Settings.MinimizeToTrayOnClose = (ChkMinimizeToTray.IsChecked == true);
             _config.Settings.AutoCheckUpdates = (ChkAutoCheckUpdate.IsChecked == true);
 
@@ -1292,6 +1544,25 @@ namespace AutoInstrumentPlayer.UI
             ConfigStore.Save(_config);
         }
 
+        private void SldHudOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isLoadingUi || _config == null) return;
+            double op = Math.Round(SldHudOpacity.Value, 2);
+            _config.Settings.HudOpacity = op;
+            TxtHudOpacityLabel.Text = string.Format("悬浮条透明度 {0}%", (int)Math.Round(op * 100));
+            if (_hudWindow != null) _hudWindow.SetHudOpacity(op);
+            ConfigStore.Save(_config);
+        }
+
+        private void ChkHudClickThrough_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isLoadingUi || _config == null) return;
+            bool ct = (ChkHudClickThrough.IsChecked == true);
+            _config.Settings.HudClickThrough = ct;
+            if (_hudWindow != null) _hudWindow.SetClickThrough(ct);
+            ConfigStore.Save(_config);
+        }
+
         private void ShowOrHideHud(bool show)
         {
             if (show)
@@ -1334,7 +1605,28 @@ namespace AutoInstrumentPlayer.UI
                     {
                         _engine.Stop();
                     };
+                    _hudWindow.ClickThroughToggled += delegate (bool ct)
+                    {
+                        _isLoadingUi = true;
+                        ChkHudClickThrough.IsChecked = ct;
+                        _config.Settings.HudClickThrough = ct;
+                        _isLoadingUi = false;
+                        ConfigStore.Save(_config);
+                    };
+                    _hudWindow.SeekRequested += delegate (double ratio)
+                    {
+                        PerformSeekByRatio(ratio);
+                    };
+                    _hudWindow.PositionChanged += delegate (double left, double top)
+                    {
+                        _config.Settings.HudLeft = left;
+                        _config.Settings.HudTop = top;
+                        ConfigStore.Save(_config);
+                    };
                 }
+                _hudWindow.RestorePosition(_config.Settings.HudLeft, _config.Settings.HudTop);
+                _hudWindow.SetHudOpacity(_config.Settings.HudOpacity);
+                _hudWindow.SetClickThrough(_config.Settings.HudClickThrough);
                 _hudWindow.SetObsDwmHide(_config.Settings.ObsDwmHideHud);
                 _hudWindow.UpdateHotkeyHint(
                     _config.KeyBindings.PlayPauseHotkey,
@@ -1363,6 +1655,8 @@ namespace AutoInstrumentPlayer.UI
                 _config.KeyBindings.PrevSongHotkey,
                 _config.KeyBindings.NextSongHotkey,
                 _config.KeyBindings.ToggleHudHotkey,
+                _config.KeyBindings.SpeedDownHotkey,
+                _config.KeyBindings.SpeedUpHotkey,
                 _config.KeyBindings.EscEmergencyStop);
         }
 

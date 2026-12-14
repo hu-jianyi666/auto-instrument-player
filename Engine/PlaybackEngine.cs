@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using AutoInstrumentPlayer.Models;
@@ -9,6 +10,9 @@ namespace AutoInstrumentPlayer.Engine
 {
     public class PlaybackEngine : IDisposable
     {
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
         private readonly Win32Input _input = new Win32Input();
         private readonly MidiAudioPreview _audio = new MidiAudioPreview();
         private readonly object _controlLock = new object();
@@ -26,6 +30,7 @@ namespace AutoInstrumentPlayer.Engine
         private int _resumeEventIndex = 0;
 
         public event Action<PlaybackStatusSnapshot> StatusChanged;
+        public event Action<string> FocusAutoPaused;
 
         public PlaybackState State
         {
@@ -97,6 +102,46 @@ namespace AutoInstrumentPlayer.Engine
                 if (_state == PlaybackState.Playing)
                 {
                     _pauseRequested = true;
+                }
+            }
+        }
+
+        public void SeekToRatio(
+            string songName,
+            ParsedScore score,
+            KeyBindingConfig keyConfig,
+            PlaybackSettings settings,
+            double ratio)
+        {
+            if (score == null || score.Events.Count == 0) return;
+            double clamped = Math.Max(0.0, Math.Min(1.0, ratio));
+            int targetIdx = (int)Math.Floor(clamped * Math.Max(0, score.Events.Count - 1));
+
+            lock (_controlLock)
+            {
+                bool wasPlaying = (_state == PlaybackState.Playing);
+                PlaybackMode prevMode = _mode;
+
+                if (wasPlaying)
+                {
+                    StopWorkerInternal();
+                }
+
+                _currentSongName = songName;
+                _currentScore = score;
+                _keyConfig = keyConfig;
+                _settings = settings;
+                _resumeEventIndex = targetIdx;
+
+                if (wasPlaying)
+                {
+                    StartWorkerLocked(0);
+                }
+                else
+                {
+                    _state = (targetIdx > 0) ? PlaybackState.Paused : PlaybackState.Stopped;
+                    string lbl = score.Events[targetIdx].GetDisplayLabel();
+                    EmitSnapshot(targetIdx, lbl, BuildUpcomingText(score, targetIdx + 1), false, false, false, new List<int>(), 0);
                 }
             }
         }
@@ -186,6 +231,7 @@ namespace AutoInstrumentPlayer.Engine
                 bool virtualLeftHeld = false;
                 bool virtualMiddleHeld = false;
                 bool virtualRightHeld = false;
+                IntPtr lockedTargetHwnd = (liveMode && _settings.AutoPauseOnFocusChange) ? GetForegroundWindow() : IntPtr.Zero;
 
                 do
                 {
@@ -196,6 +242,20 @@ namespace AutoInstrumentPlayer.Engine
                             _resumeEventIndex = idx;
                             FinalizePauseOrStop(toggleMode);
                             return;
+                        }
+
+                        if (liveMode && _settings.AutoPauseOnFocusChange && lockedTargetHwnd != IntPtr.Zero)
+                        {
+                            IntPtr curFg = GetForegroundWindow();
+                            if (curFg != IntPtr.Zero && curFg != lockedTargetHwnd)
+                            {
+                                _pauseRequested = true;
+                                _resumeEventIndex = idx;
+                                FinalizePauseOrStop(toggleMode);
+                                Action<string> fp = FocusAutoPaused;
+                                if (fp != null) { try { fp("检测到切出目标游戏窗口，已自动暂停并松开全部键鼠（防误打字）"); } catch { } }
+                                return;
+                            }
                         }
 
                         ScoreEvent evt = _currentScore.Events[idx];
@@ -493,6 +553,9 @@ namespace AutoInstrumentPlayer.Engine
             snap.ProgressRatio = (total > 0) ? Math.Min(1.0, Math.Max(0.0, (double)eventIdx / total)) : 0.0;
             snap.CurrentNoteDisplay = currentNote;
             snap.UpcomingNotesDisplay = upcoming;
+            snap.CurrentLyric = (_currentScore != null && eventIdx >= 0 && eventIdx < _currentScore.Events.Count)
+                ? (_currentScore.Events[eventIdx].LyricLine ?? "")
+                : "";
             snap.LeftMouseDown = left;
             snap.MiddleMouseDown = middle;
             snap.RightMouseDown = right;

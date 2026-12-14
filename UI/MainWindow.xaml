@@ -7,6 +7,9 @@
         MinWidth="1040" MinHeight="700"
         Background="#0A0E15"
         WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
+        PreviewDragOver="Window_PreviewDragOver"
+        Drop="Window_Drop"
         Closing="Window_Closing">
     <Grid>
         <Grid.RowDefinitions>
@@ -114,23 +117,31 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="2,0,2,8">
+                    <Grid Grid.Row="0" Margin="2,0,2,7">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Border Width="3" Height="14" CornerRadius="1.5" Background="#EF4444" Margin="0,0,7,0"/>
                             <TextBlock Text="曲谱库" FontFamily="Microsoft YaHei UI" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
                         </StackPanel>
                         <Border Background="#172030" CornerRadius="10" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtSongCount" Text="24 首" FontSize="11" Foreground="#38BDF8" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="TxtSongCount" Text="41 首" FontSize="11" Foreground="#38BDF8" FontWeight="SemiBold"/>
                         </Border>
                     </Grid>
 
-                    <TextBox x:Name="TxtSearchSong" Grid.Row="1" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,8" TextChanged="TxtSearchSong_TextChanged" ToolTip="按曲名或分类快速搜索曲谱"/>
+                    <TextBox x:Name="TxtSearchSong" Grid.Row="1" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,6" TextChanged="TxtSearchSong_TextChanged" ToolTip="按曲名搜索曲谱；支持直接把 .txt/.json/.mid 拖入窗口批量导入"/>
 
-                    <ListBox x:Name="LstSongs" Grid.Row="2"
+                    <!-- Filter Pills: All / Favorites / Custom -->
+                    <UniformGrid Grid.Row="2" Columns="3" Margin="0,0,0,7">
+                        <Button x:Name="BtnFilterAll" Content="全部" Tag="ALL" Style="{StaticResource PrimaryButtonStyle}" Padding="4,3" FontSize="11" Margin="0,0,3,0" Click="BtnFilter_Click"/>
+                        <Button x:Name="BtnFilterFav" Content="★ 收藏" Tag="FAV" Style="{StaticResource ModernButtonStyle}" Padding="4,3" FontSize="11" Margin="2,0,2,0" Click="BtnFilter_Click"/>
+                        <Button x:Name="BtnFilterCustom" Content="自定义" Tag="CUSTOM" Style="{StaticResource ModernButtonStyle}" Padding="4,3" FontSize="11" Margin="3,0,0,0" Click="BtnFilter_Click"/>
+                    </UniformGrid>
+
+                    <ListBox x:Name="LstSongs" Grid.Row="3"
                              Background="#0C111A" BorderBrush="#1F2B3E" BorderThickness="1"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              SelectionChanged="LstSongs_SelectionChanged">
@@ -172,7 +183,14 @@
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Text="{Binding Name}" Foreground="#F1F5F9" FontFamily="Microsoft YaHei UI" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <Grid Grid.Row="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="#F1F5F9" FontFamily="Microsoft YaHei UI" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Content="{Binding StarGlyph}" Tag="{Binding Id}" Background="Transparent" BorderThickness="0" Foreground="#F59E0B" FontSize="13" Padding="4,0" Cursor="Hand" ToolTip="点击收藏/取消收藏置顶" Click="BtnToggleFavoriteItem_Click"/>
+                                    </Grid>
                                     <Grid Grid.Row="1" Margin="0,4,0,0">
                                         <Border Background="#1B283C" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left">
                                             <TextBlock Text="{Binding Category}" Foreground="#38BDF8" FontSize="10" FontFamily="Microsoft YaHei UI"/>
@@ -185,7 +203,7 @@
                     </ListBox>
 
                     <!-- Library Action Buttons -->
-                    <Grid Grid.Row="3" Margin="0,10,0,0">
+                    <Grid Grid.Row="4" Margin="0,9,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="6"/>
@@ -200,10 +218,10 @@
                         </Grid.ColumnDefinitions>
 
                         <Button Grid.Row="0" Grid.Column="0" Content="+ 新建曲谱" Style="{StaticResource PrimaryButtonStyle}" Padding="6,6" Click="BtnNewSong_Click"/>
-                        <Button Grid.Row="0" Grid.Column="2" Content="导入 MIDI" Style="{StaticResource ModernButtonStyle}" Padding="6,6" Click="BtnImportMidi_Click" ToolTip="支持导入标准 .mid 文件并自动转为游戏简谱"/>
+                        <Button Grid.Row="0" Grid.Column="2" Content="批量导 MIDI" Style="{StaticResource ModernButtonStyle}" Padding="6,6" Click="BtnImportMidi_Click" ToolTip="支持多选或直接拖拽 .mid 文件批量转为游戏简谱"/>
 
-                        <Button Grid.Row="2" Grid.Column="0" Content="导入 TXT/JSON" Style="{StaticResource ModernButtonStyle}" Padding="6,6" Click="BtnImportFile_Click"/>
-                        <Button Grid.Row="2" Grid.Column="2" Content="导出 JSON" Style="{StaticResource ModernButtonStyle}" Padding="6,6" Click="BtnExportSong_Click"/>
+                        <Button Grid.Row="2" Grid.Column="0" Content="批量导入曲谱" Style="{StaticResource ModernButtonStyle}" Padding="6,6" Click="BtnImportFile_Click" ToolTip="支持多选 .txt / 单曲 .json / 歌单包 .json，也支持直接拖拽文件到窗口"/>
+                        <Button Grid.Row="2" Grid.Column="2" Content="导出/歌单包" Style="{StaticResource ModernButtonStyle}" Padding="6,6" Click="BtnExportSong_Click" ToolTip="导出当前曲谱或将全部自定义/收藏曲谱打包分享给群友"/>
 
                         <Button Grid.Row="4" Grid.Column="0" Content="删除曲谱" Style="{StaticResource DangerButtonStyle}" Padding="6,6" Click="BtnDeleteSong_Click"/>
                         <Button Grid.Row="4" Grid.Column="2" Content="恢复内置曲" Style="{StaticResource ModernButtonStyle}" Padding="6,6" Click="BtnRestorePresets_Click"/>
@@ -313,7 +331,12 @@
                                     <Button Content="7" Tag="7" Style="{StaticResource ModernButtonStyle}" Padding="9,3" Margin="0,0,3,0" Click="BtnQuickNote_Click"/>
                                     <Button Content="0 休止" Tag="0" Style="{StaticResource ModernButtonStyle}" Padding="8,3" Margin="0,0,6,0" Click="BtnQuickNote_Click"/>
                                     <Button Content="[连音]" Tag="BRACKET" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnQuickSymbol_Click" ToolTip="插入半拍连音括号 [...]"/>
-                                    <Button Content="- 延音" Tag="-" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Click="BtnQuickSymbol_Click" ToolTip="延长前一个音符 1 拍"/>
+                                    <Button Content="- 延音" Tag="-" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,8,0" Click="BtnQuickSymbol_Click" ToolTip="延长前一个音符 1 拍"/>
+                                    <Border Width="1" Height="18" Background="#2A3A52" Margin="0,0,8,0"/>
+                                    <Button Content="-8度" Tag="-12" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnTranspose_Click" ToolTip="整首曲谱一键降 1 个八度（钢琴高音谱改笛子神器）"/>
+                                    <Button Content="+8度" Tag="12" Style="{StaticResource ModernButtonStyle}" Padding="7,3" Margin="0,0,3,0" Click="BtnTranspose_Click" ToolTip="整首曲谱一键升 1 个八度"/>
+                                    <Button Content="-半音" Tag="-1" Style="{StaticResource ModernButtonStyle}" Padding="6,3" Margin="0,0,3,0" Click="BtnTranspose_Click" ToolTip="整首降 1 个半音移调"/>
+                                    <Button Content="+半音" Tag="1" Style="{StaticResource ModernButtonStyle}" Padding="6,3" Click="BtnTranspose_Click" ToolTip="整首升 1 个半音移调"/>
                                 </WrapPanel>
                             </Border>
 
@@ -373,12 +396,26 @@
                                                 <TextBlock Text="悬浮条显/隐:" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                                 <ComboBox x:Name="CmbToggleHudHotkey" Width="84" SelectionChanged="SettingsControl_Changed" ToolTip="游戏内一键隐藏/显示悬浮条（兼容 NVIDIA ShadowPlay 等所有录屏）"/>
                                             </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,18,8">
+                                                <TextBlock Text="减速(-0.05x):" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <ComboBox x:Name="CmbSpeedDownHotkey" Width="84" SelectionChanged="SettingsControl_Changed"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,18,8">
+                                                <TextBlock Text="加速(+0.05x):" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <ComboBox x:Name="CmbSpeedUpHotkey" Width="84" SelectionChanged="SettingsControl_Changed"/>
+                                            </StackPanel>
                                         </WrapPanel>
                                         <CheckBox x:Name="ChkEscStop" Content="游戏内按下 ESC 退出乐器时，立即停止演奏并松开全部按键/鼠标（强烈推荐开启）" Margin="0,4,0,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
-                                        <WrapPanel Orientation="Horizontal">
-                                            <CheckBox x:Name="ChkMinimizeToTray" Content="点击关闭按钮时最小化到系统托盘后台常驻（右键托盘图标可完全退出）" Margin="0,0,18,0" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
-                                            <CheckBox x:Name="ChkAutoCheckUpdate" Content="启动时后台静默检查 GitHub 新版本（不影响打开速度）" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                        <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <CheckBox x:Name="ChkAutoPauseFocus" Content="切出游戏窗口自动暂停（防止 Alt+Tab 回微信/浏览器时把按键刷进聊天框）" Margin="0,0,18,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            <CheckBox x:Name="ChkMinimizeToTray" Content="关闭时最小化到系统托盘后台常驻" Margin="0,0,18,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                            <CheckBox x:Name="ChkAutoCheckUpdate" Content="启动时静默检查 GitHub 新版本" Margin="0,0,0,6" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
                                         </WrapPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="TxtHudOpacityLabel" Text="悬浮条透明度 94%" Foreground="#38BDF8" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <Slider x:Name="SldHudOpacity" Width="130" Minimum="0.40" Maximum="1.0" Value="0.94" TickFrequency="0.02" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="0,0,18,0" ValueChanged="SldHudOpacity_ValueChanged"/>
+                                            <CheckBox x:Name="ChkHudClickThrough" Content="悬浮条鼠标穿透锁定（游戏内鼠标直接穿透悬浮条，防误点）" Checked="ChkHudClickThrough_Changed" Unchecked="ChkHudClickThrough_Changed"/>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
 
@@ -540,21 +577,21 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <!-- Progress & Live Ticker -->
+                <!-- Interactive Seek Bar & Live Lyric Ticker -->
                 <Grid Grid.Row="0" Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="220"/>
+                        <ColumnDefinition Width="230"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <TextBlock x:Name="TxtDeckState" Grid.Column="0" Text="实时乐器监视器 · 点击下方键位可试听" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                    <ProgressBar x:Name="DeckProgress" Grid.Column="1" Height="6" Minimum="0" Maximum="1" Value="0" Background="#1E293B" Foreground="#38BDF8" BorderThickness="0" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="TxtDeckState" Grid.Column="0" Text="拖动选段:" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Slider x:Name="SldDeckSeek" Grid.Column="1" Minimum="0" Maximum="1" Value="0" VerticalAlignment="Center" Margin="0,0,14,0" ToolTip="拖动或点击进度条直接从曲谱任意段落开始演奏（如跳过前奏直奔副歌）" PreviewMouseLeftButtonDown="SldDeckSeek_PreviewMouseDown" PreviewMouseLeftButtonUp="SldDeckSeek_PreviewMouseUp"/>
                     <Border Grid.Column="2" Background="#1E293B" CornerRadius="5" Padding="10,2" Margin="0,0,12,0">
                         <TextBlock x:Name="TxtDeckCurrentNote" Text="当前: -" Foreground="#F59E0B" FontWeight="Bold" FontSize="12"/>
                     </Border>
-                    <TextBlock x:Name="TxtDeckUpcoming" Grid.Column="3" Text="" Foreground="#64748B" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="TxtDeckUpcoming" Grid.Column="3" Text="" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </Grid>
 
                 <!-- Virtual Keys (Z X C V B N M ,) + Mouse Modifiers (Left/Middle/Right) -->
