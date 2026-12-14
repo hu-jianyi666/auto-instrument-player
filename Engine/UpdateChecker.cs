@@ -21,7 +21,7 @@ namespace AutoInstrumentPlayer.Engine
 
     public static class UpdateChecker
     {
-        public const string CurrentVersion = "2.0.0";
+        public const string CurrentVersion = "2.0.1";
         public const string RepoOwner = "hu-jianyi666";
         public const string RepoName = "auto-instrument-player";
         public const string LatestReleaseApiUrl = "https://api.github.com/repos/hu-jianyi666/auto-instrument-player/releases/latest";

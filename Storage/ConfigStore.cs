@@ -150,13 +150,135 @@ namespace AutoInstrumentPlayer.Storage
 
                 bool healed = RepairCorruptedPresets(config);
                 bool synced = EnsureNewBuiltinPresets(config);
-                if (recoveredOrMigrated || healed || synced || !File.Exists(primaryPath))
+                bool deduped = DeduplicateSongs(config);
+                if (recoveredOrMigrated || healed || synced || deduped || !File.Exists(primaryPath))
                 {
                     Save(config);
                 }
 
                 return config;
             }
+        }
+
+        public static string NormalizeTitleForDedup(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            string s = name.Trim().ToLowerInvariant();
+            s = s.Replace("（", "(").Replace("）", ")").Replace("《", "").Replace("》", "");
+            if (s.EndsWith("-韵律笛手")) s = s.Substring(0, s.Length - 5);
+
+            // Strip trailing parenthetical qualifiers like "(副歌)", "(MIDI导入)", "(串烧)", "(黑人抬棺)" etc.
+            int openParen = s.IndexOf('(');
+            if (openParen > 0)
+            {
+                string before = s.Substring(0, openParen).Trim();
+                if (before.Length >= 2) s = before;
+            }
+
+            // Remove spaces and punctuation separators for robust fuzzy match ("一眼万年×我还想他" == "一眼万年 x 我还想他")
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (char.IsWhiteSpace(c) || c == '-' || c == '_' || c == '·' || c == '、' || c == '—') continue;
+                if (c == '×' || c == 'X') c = 'x';
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        public static string NormalizeScoreForDedup(string scoreText)
+        {
+            if (string.IsNullOrWhiteSpace(scoreText)) return "";
+            string[] lines = scoreText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (string.IsNullOrEmpty(line) || line.StartsWith("//") || line.StartsWith(";") || line.StartsWith("@")) continue;
+                for (int c = 0; c < line.Length; c++)
+                {
+                    char ch = line[c];
+                    if (!char.IsWhiteSpace(ch) && ch != '|') sb.Append(ch);
+                }
+            }
+            return sb.ToString();
+        }
+
+        public static bool IsDuplicateSong(SongEntry a, SongEntry b)
+        {
+            if (a == null || b == null) return false;
+            if (!string.IsNullOrEmpty(a.Id) && a.Id == b.Id) return true;
+
+            string titleA = NormalizeTitleForDedup(a.Name);
+            string titleB = NormalizeTitleForDedup(b.Name);
+            if (!string.IsNullOrEmpty(titleA) && titleA == titleB) return true;
+
+            string bodyA = NormalizeScoreForDedup(a.ScoreText);
+            string bodyB = NormalizeScoreForDedup(b.ScoreText);
+            if (bodyA.Length >= 16 && bodyA == bodyB) return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// Consolidates duplicate songs (e.g., when a user previously imported a song manually
+        /// and a newer app version also adds it as a built-in preset), preserving favorite stars.
+        /// </summary>
+        public static bool DeduplicateSongs(AppConfig config)
+        {
+            if (config == null || config.Songs == null || config.Songs.Count <= 1) return false;
+
+            List<SongEntry> unique = new List<SongEntry>();
+            bool changed = false;
+
+            for (int i = 0; i < config.Songs.Count; i++)
+            {
+                SongEntry cur = config.Songs[i];
+                if (cur == null) { changed = true; continue; }
+
+                int dupIdx = -1;
+                for (int j = 0; j < unique.Count; j++)
+                {
+                    if (IsDuplicateSong(unique[j], cur))
+                    {
+                        dupIdx = j;
+                        break;
+                    }
+                }
+
+                if (dupIdx < 0)
+                {
+                    unique.Add(cur);
+                }
+                else
+                {
+                    changed = true;
+                    SongEntry kept = unique[dupIdx];
+                    bool keptIsPreset = !string.IsNullOrEmpty(kept.Id) && kept.Id.StartsWith("preset-");
+                    bool curIsPreset = !string.IsNullOrEmpty(cur.Id) && cur.Id.StartsWith("preset-");
+
+                    // Prefer built-in preset record over an older manual duplicate so future preset updates stay synced,
+                    // while preserving favorite star & selection!
+                    if (!keptIsPreset && curIsPreset)
+                    {
+                        cur.IsFavorite = cur.IsFavorite || kept.IsFavorite;
+                        if (config.SelectedSongId == kept.Id) config.SelectedSongId = cur.Id;
+                        unique[dupIdx] = cur;
+                    }
+                    else
+                    {
+                        kept.IsFavorite = kept.IsFavorite || cur.IsFavorite;
+                        if (config.SelectedSongId == cur.Id) config.SelectedSongId = kept.Id;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                config.Songs = unique;
+            }
+            return changed;
         }
 
         private static bool MergeCustomSongs(AppConfig target, AppConfig source)
@@ -174,9 +296,9 @@ namespace AutoInstrumentPlayer.Storage
                 bool exists = false;
                 for (int j = 0; j < target.Songs.Count; j++)
                 {
-                    if (target.Songs[j].Id == s.Id ||
-                        (target.Songs[j].Name == s.Name && target.Songs[j].ScoreText == s.ScoreText))
+                    if (IsDuplicateSong(target.Songs[j], s))
                     {
+                        target.Songs[j].IsFavorite = target.Songs[j].IsFavorite || s.IsFavorite;
                         exists = true;
                         break;
                     }
@@ -204,7 +326,7 @@ namespace AutoInstrumentPlayer.Storage
                 int existingIdx = -1;
                 for (int j = 0; j < config.Songs.Count; j++)
                 {
-                    if (config.Songs[j].Id == def.Id)
+                    if (IsDuplicateSong(config.Songs[j], def))
                     {
                         existingIdx = j;
                         break;
@@ -213,6 +335,15 @@ namespace AutoInstrumentPlayer.Storage
 
                 if (existingIdx >= 0)
                 {
+                    // If user had manually imported this exact song earlier, upgrade it in-place to the built-in preset ID without creating a duplicate!
+                    SongEntry existing = config.Songs[existingIdx];
+                    if (existing.Id != def.Id)
+                    {
+                        def.IsFavorite = existing.IsFavorite;
+                        if (config.SelectedSongId == existing.Id) config.SelectedSongId = def.Id;
+                        config.Songs[existingIdx] = def;
+                        added = true;
+                    }
                     insertPos = Math.Max(insertPos, existingIdx + 1);
                 }
                 else

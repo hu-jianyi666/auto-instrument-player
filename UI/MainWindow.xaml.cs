@@ -1146,6 +1146,7 @@ namespace AutoInstrumentPlayer.UI
             SaveCurrentSongEdits();
 
             int imported = 0;
+            int skippedDup = 0;
             int failed = 0;
             string firstNewId = "";
             StringBuilder errLog = new StringBuilder();
@@ -1157,6 +1158,7 @@ namespace AutoInstrumentPlayer.UI
                 string ext = Path.GetExtension(fp).ToLowerInvariant();
                 try
                 {
+                    List<SongEntry> candidates = new List<SongEntry>();
                     if (ext == ".mid" || ext == ".midi")
                     {
                         MidiImportResult res = MidiImporter.ImportMidiFile(fp);
@@ -1166,19 +1168,11 @@ namespace AutoInstrumentPlayer.UI
                         song.Bpm = res.Bpm;
                         song.Notes = string.Format("从 MIDI 导入：共 {0} 个旋律音符，自动移调 {1} 半音。", res.NoteCount, res.TransposeSemitones);
                         song.ScoreText = res.ScoreText;
-                        _config.Songs.Insert(0, song);
-                        if (string.IsNullOrEmpty(firstNewId)) firstNewId = song.Id;
-                        imported++;
+                        candidates.Add(song);
                     }
                     else if (ext == ".json")
                     {
-                        List<SongEntry> songs = ConfigStore.ImportSongsFromJson(fp);
-                        for (int s = songs.Count - 1; s >= 0; s--)
-                        {
-                            _config.Songs.Insert(0, songs[s]);
-                            if (string.IsNullOrEmpty(firstNewId)) firstNewId = songs[s].Id;
-                            imported++;
-                        }
+                        candidates.AddRange(ConfigStore.ImportSongsFromJson(fp));
                     }
                     else if (ext == ".txt")
                     {
@@ -1188,9 +1182,32 @@ namespace AutoInstrumentPlayer.UI
                         song.ScoreText = File.ReadAllText(fp, Encoding.UTF8);
                         ParsedScore ps = ScoreParser.Parse(song.ScoreText, 88);
                         song.Bpm = ps.Bpm;
-                        _config.Songs.Insert(0, song);
-                        if (string.IsNullOrEmpty(firstNewId)) firstNewId = song.Id;
-                        imported++;
+                        candidates.Add(song);
+                    }
+
+                    for (int s = candidates.Count - 1; s >= 0; s--)
+                    {
+                        SongEntry cand = candidates[s];
+                        bool isDup = false;
+                        for (int k = 0; k < _config.Songs.Count; k++)
+                        {
+                            if (ConfigStore.IsDuplicateSong(_config.Songs[k], cand))
+                            {
+                                isDup = true;
+                                if (string.IsNullOrEmpty(firstNewId)) firstNewId = _config.Songs[k].Id;
+                                break;
+                            }
+                        }
+                        if (isDup)
+                        {
+                            skippedDup++;
+                        }
+                        else
+                        {
+                            _config.Songs.Insert(0, cand);
+                            if (string.IsNullOrEmpty(firstNewId)) firstNewId = cand.Id;
+                            imported++;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -1200,16 +1217,17 @@ namespace AutoInstrumentPlayer.UI
                 }
             }
 
-            if (imported > 0)
+            if (imported > 0 || skippedDup > 0)
             {
                 ConfigStore.Save(_config);
                 RefreshSongList(firstNewId);
-                TxtPlaybackBanner.Text = string.Format("✓ 批量导入完成：成功 {0} 首{1}（已永久保存至 AppData）", imported, failed > 0 ? string.Format("，跳过 {0} 个", failed) : "");
+                string dupText = skippedDup > 0 ? string.Format("，自动去重跳过 {0} 首重复曲谱", skippedDup) : "";
+                TxtPlaybackBanner.Text = string.Format("✓ 导入完成：新增 {0} 首{1}", imported, dupText);
                 TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
             }
             if (failed > 0)
             {
-                MessageBox.Show(string.Format("成功导入 {0} 首，{1} 个文件失败：{2}", imported, failed, errLog.ToString()), "批量导入结果", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(string.Format("成功新增 {0} 首，去重跳过 {1} 首，{2} 个文件失败：{3}", imported, skippedDup, failed, errLog.ToString()), "批量导入结果", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
