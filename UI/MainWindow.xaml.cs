@@ -1979,13 +1979,20 @@ namespace AutoInstrumentPlayer.UI
                 UpdateMainFilterPillStyles();
             }
 
-            ConfigStore.Save(_config);
+            bool savedOk = ConfigStore.Save(_config);
             RefreshSongList(song.Id);
 
             if (MainTabControl != null) MainTabControl.SelectedIndex = 0;
-            TxtPlaybackBanner.Text = string.Format("✓ 已将《{0}》保存到曲谱库{1}，可直接试听或进游戏按 F9 演奏！",
-                song.Name, string.IsNullOrEmpty(targetFolder) ? "" : ("（📁 " + targetFolder + "）"));
-            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            if (savedOk)
+            {
+                TxtPlaybackBanner.Text = string.Format("✓ 已将《{0}》保存到曲谱库{1}，可直接试听或进游戏按 F9 演奏！",
+                    song.Name, string.IsNullOrEmpty(targetFolder) ? "" : ("（📁 " + targetFolder + "）"));
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            }
+            else
+            {
+                MessageBox.Show("保存曲谱到磁盘失败：" + ConfigStore.LastSaveError, "保存警告", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void BtnToggleFavoriteItem_Click(object sender, RoutedEventArgs e)
@@ -2194,12 +2201,24 @@ namespace AutoInstrumentPlayer.UI
 
             if (imported > 0 || skippedDup > 0)
             {
-                ConfigStore.Save(_config);
+                bool savedOk = ConfigStore.Save(_config);
                 RefreshSongList(firstNewId);
                 string dupText = skippedDup > 0 ? string.Format("，去重跳过 {0} 首", skippedDup) : "";
                 string rejText = rejectedUnsupported > 0 ? string.Format("，已拒绝 {0} 个不支持格式", rejectedUnsupported) : "";
-                TxtPlaybackBanner.Text = string.Format("✓ 导入完成：新增 {0} 首{1}{2}", imported, dupText, rejText);
-                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                if (savedOk)
+                {
+                    TxtPlaybackBanner.Text = string.Format("✓ 导入并保存完成：新增 {0} 首{1}{2}", imported, dupText, rejText);
+                    TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+                }
+                else
+                {
+                    TxtPlaybackBanner.Text = "⚠ 导入成功但写入磁盘被拦截！请检查杀毒软件/文件夹权限";
+                    TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(251, 113, 133));
+                    MessageBox.Show(
+                        string.Format("曲谱已导入到当前列表，但保存到磁盘失败（退出后会丢失）：\n{0}\n\n建议：将程序加入 360/火绒/Windows Defender 白名单，或右键以管理员运行。",
+                            ConfigStore.LastSaveError),
+                        "保存被系统/杀毒拦截", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             else if (rejectedUnsupported > 0 && failed == 0)
             {

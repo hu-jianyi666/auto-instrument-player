@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using AutoInstrumentPlayer.Models;
 
@@ -9,8 +10,9 @@ namespace AutoInstrumentPlayer.Storage
 {
     public static class ConfigStore
     {
-        private static readonly JavaScriptSerializer Serializer = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
+        private static readonly JavaScriptSerializer Serializer = new JavaScriptSerializer { MaxJsonLength = 20 * 1024 * 1024 };
         private static readonly object FileLock = new object();
+        public static string LastSaveError { get; private set; }
 
         /// <summary>
         /// Always store user config & imported songs in %AppData%\AutoInstrumentPlayer so data NEVER gets lost
@@ -47,6 +49,21 @@ namespace AutoInstrumentPlayer.Storage
             return Path.Combine(GetDataDirectory(), "config.backup.json");
         }
 
+        private static string GetLocalFallbackConfigPath()
+        {
+            try
+            {
+                string localData = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "AutoInstrumentPlayer");
+                return Path.Combine(localData, "config.json");
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static string GetLegacyPortableConfigPath()
         {
             try
@@ -58,6 +75,18 @@ namespace AutoInstrumentPlayer.Storage
             {
                 return null;
             }
+        }
+
+        private static bool IsPortableMirrorSafeDir(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string low = path.ToLowerInvariant();
+            if (low.Contains("\\temp\\") || low.Contains("\\tmp\\") || low.Contains("\\inetcache\\") ||
+                low.Contains("\\program files") || low.Contains("\\windows\\"))
+            {
+                return false;
+            }
+            return true;
         }
 
         private static AppConfig TryReadConfigFile(string path)
@@ -80,20 +109,43 @@ namespace AutoInstrumentPlayer.Storage
             lock (FileLock)
             {
                 string primaryPath = GetConfigFilePath();
+                string tmpPath = primaryPath + ".tmp";
                 string backupPath = GetBackupFilePath();
+                string localFallbackPath = GetLocalFallbackConfigPath();
                 string legacyPath = GetLegacyPortableConfigPath();
 
                 AppConfig config = TryReadConfigFile(primaryPath);
                 bool recoveredOrMigrated = false;
 
-                // 1. If primary config is missing or corrupted (e.g. abrupt power loss), auto-recover from backup!
+                // 1. If primary config is missing or corrupted (e.g. AV lock or abrupt power loss),
+                //    recover from whichever of .tmp / .backup / LocalAppData is valid!
+                if (config == null)
+                {
+                    config = TryReadConfigFile(tmpPath);
+                    if (config != null) recoveredOrMigrated = true;
+                }
                 if (config == null)
                 {
                     config = TryReadConfigFile(backupPath);
                     if (config != null) recoveredOrMigrated = true;
                 }
+                if (config == null && !string.Equals(localFallbackPath, primaryPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    config = TryReadConfigFile(localFallbackPath);
+                    if (config != null) recoveredOrMigrated = true;
+                }
 
-                // 2. If still null, migrate from legacy exeDir\data\config.json (pre-v1.7.2 portable folder)
+                // 2. Also merge custom songs from LocalAppData mirror or portable exeDir\data\config.json
+                //    (protects users who switch between Normal User and separate Administrator Windows accounts!)
+                if (!string.Equals(localFallbackPath, primaryPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppConfig localMirror = TryReadConfigFile(localFallbackPath);
+                    if (config != null && localMirror != null && localMirror.Songs != null)
+                    {
+                        if (MergeCustomSongs(config, localMirror)) recoveredOrMigrated = true;
+                    }
+                }
+
                 AppConfig legacyConfig = TryReadConfigFile(legacyPath);
                 if (config == null && legacyConfig != null)
                 {
@@ -102,7 +154,6 @@ namespace AutoInstrumentPlayer.Storage
                 }
                 else if (config != null && legacyConfig != null && legacyConfig.Songs != null)
                 {
-                    // Merge any user-imported songs from legacy portable folder that aren't in AppData yet
                     if (MergeCustomSongs(config, legacyConfig))
                     {
                         recoveredOrMigrated = true;
@@ -183,12 +234,22 @@ namespace AutoInstrumentPlayer.Storage
             s = s.Replace("（", "(").Replace("）", ")").Replace("《", "").Replace("》", "");
             if (s.EndsWith("-韵律笛手")) s = s.Substring(0, s.Length - 5);
 
-            // Strip trailing parenthetical qualifiers like "(副歌)", "(MIDI导入)", "(串烧)", "(黑人抬棺)" etc.
+            // Only strip known safe parenthetical qualifiers like "(副歌)", "(MIDI导入)", "(串烧)", "(黑人抬棺)";
+            // NEVER strip numeric suffixes like "(1)", "(2)" so distinct batch-imported files aren't merged!
             int openParen = s.IndexOf('(');
-            if (openParen > 0)
+            int closeParen = openParen > 0 ? s.IndexOf(')', openParen + 1) : -1;
+            if (openParen > 0 && closeParen > openParen)
             {
+                string inside = s.Substring(openParen + 1, closeParen - openParen - 1).Trim();
                 string before = s.Substring(0, openParen).Trim();
-                if (before.Length >= 2) s = before;
+                bool isKnownQualifier = inside.Contains("副歌") || inside.Contains("midi") || inside.Contains("参考图") ||
+                                        inside.Contains("完整") || inside.Contains("原版") || inside.Contains("串烧") ||
+                                        inside.Contains("黑人抬棺") || inside.Contains("笛子") || inside.Contains("钢琴") ||
+                                        inside.Contains("高潮") || inside.Contains("精选");
+                if (isKnownQualifier && before.Length >= 2)
+                {
+                    s = before;
+                }
             }
 
             // Remove spaces and punctuation separators for robust fuzzy match ("一眼万年×我还想他" == "一眼万年 x 我还想他")
@@ -404,55 +465,135 @@ namespace AutoInstrumentPlayer.Storage
         }
 
         /// <summary>
-        /// Crash-safe atomic save: writes with WriteThrough to .tmp, backs up previous valid file,
-        /// then atomically replaces config.json so abrupt Windows reboots can NEVER zero out user songs.
+        /// Bulletproof crash-safe save:
+        /// 1. Writes with WriteThrough + retries File.Replace (handles 360/Huorong/Defender brief AV scan locks).
+        /// 2. NEVER deletes config.json before move succeeds; falls back to direct WriteThrough overwrite if File.Replace is blocked.
+        /// 3. Falls back to %LocalAppData% if %AppData% is blocked, AND syncs a quiet portable mirror in exeDir\data\config.json
+        ///    (when not in Temp/Program Files) so switching between Normal User and a separate Admin account preserves songs!
         /// </summary>
-        public static void Save(AppConfig config)
+        public static bool Save(AppConfig config)
         {
-            if (config == null) return;
+            if (config == null) return false;
             lock (FileLock)
             {
+                LastSaveError = "";
+                byte[] bytes;
+                try
+                {
+                    string json = Serializer.Serialize(config);
+                    bytes = Encoding.UTF8.GetBytes(json);
+                }
+                catch (Exception ex)
+                {
+                    LastSaveError = "序列化曲谱失败: " + ex.Message;
+                    return false;
+                }
+
+                bool savedPrimary = false;
+                string primaryErr = "";
                 try
                 {
                     string dir = GetDataDirectory();
                     string path = Path.Combine(dir, "config.json");
-                    string tmpPath = Path.Combine(dir, "config.json.tmp");
-                    string backupPath = Path.Combine(dir, "config.backup.json");
-
-                    string json = Serializer.Serialize(config);
-                    byte[] bytes = Encoding.UTF8.GetBytes(json);
-
-                    // Flush directly to disk so reboot/power-loss won't leave a 0-byte file
-                    using (FileStream fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-                    {
-                        fs.Write(bytes, 0, bytes.Length);
-                        fs.Flush(true);
-                    }
-
-                    if (File.Exists(path))
-                    {
-                        try
-                        {
-                            File.Replace(tmpPath, path, backupPath, true);
-                            return;
-                        }
-                        catch
-                        {
-                            // Fallback if File.Replace fails across unusual filesystems
-                            try { File.Copy(path, backupPath, true); } catch { }
-                            File.Delete(path);
-                            File.Move(tmpPath, path);
-                            return;
-                        }
-                    }
-
-                    File.Move(tmpPath, path);
-                    try { File.Copy(path, backupPath, true); } catch { }
+                    savedPrimary = WriteBytesSafely(path, bytes, out primaryErr);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Non-fatal persistence error
+                    primaryErr = ex.Message;
                 }
+
+                // Secondary fallback if Roaming AppData was blocked by AV / permissions
+                bool savedFallback = false;
+                string fallbackErr = "";
+                if (!savedPrimary)
+                {
+                    string localPath = GetLocalFallbackConfigPath();
+                    if (!string.IsNullOrEmpty(localPath))
+                    {
+                        savedFallback = WriteBytesSafely(localPath, bytes, out fallbackErr);
+                    }
+                }
+
+                // Quiet cross-account mirror in exeDir\data\config.json when running from a normal user folder (e.g. Desktop / D:\)
+                bool savedMirror = false;
+                string mirrorErr = "";
+                string portablePath = GetLegacyPortableConfigPath();
+                if (IsPortableMirrorSafeDir(portablePath))
+                {
+                    savedMirror = WriteBytesSafely(portablePath, bytes, out mirrorErr);
+                }
+
+                if (savedPrimary || savedFallback || savedMirror)
+                {
+                    return true;
+                }
+
+                LastSaveError = string.Format("无法写入曲谱配置（可能被杀毒软件/文件夹权限拦截）：{0}",
+                    !string.IsNullOrEmpty(primaryErr) ? primaryErr : fallbackErr);
+                return false;
+            }
+        }
+
+        private static bool WriteBytesSafely(string targetPath, byte[] bytes, out string error)
+        {
+            error = "";
+            try
+            {
+                string dir = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+                string tmpPath = targetPath + ".tmp";
+                string backupPath = Path.Combine(dir, "config.backup.json");
+
+                using (FileStream fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                {
+                    fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(true);
+                }
+
+                // Retry atomic replace up to 4 times (antivirus scanners often hold a 20-120ms lock on freshly created .tmp files)
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(targetPath))
+                        {
+                            File.Replace(tmpPath, targetPath, backupPath, true);
+                        }
+                        else
+                        {
+                            File.Move(tmpPath, targetPath);
+                            try { File.Copy(targetPath, backupPath, true); } catch { }
+                        }
+                        return true;
+                    }
+                    catch (IOException)
+                    {
+                        Thread.Sleep(65);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        Thread.Sleep(65);
+                    }
+                }
+
+                // Safe fallback: NEVER delete targetPath first! Back up existing file, then overwrite in-place with WriteThrough.
+                if (File.Exists(targetPath))
+                {
+                    try { File.Copy(targetPath, backupPath, true); } catch { }
+                }
+                using (FileStream fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough))
+                {
+                    fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(true);
+                }
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
             }
         }
 
