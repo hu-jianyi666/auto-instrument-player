@@ -35,6 +35,7 @@ namespace AutoInstrumentPlayer.UI
         private bool _isLoadingUi = true;
         private bool _isSeekingDeck = false;
         private string _activeFilter = "ALL";
+        private List<SongEntry> _displayedSongs = new List<SongEntry>();
         private bool _manualPreviewLeft = false;
         private bool _manualPreviewMiddle = false;
         private bool _manualPreviewRight = false;
@@ -619,22 +620,24 @@ namespace AutoInstrumentPlayer.UI
                 filtered.AddRange(rest);
             }
 
+            _displayedSongs = filtered;
+
             _isLoadingUi = true;
             try
             {
                 LstSongs.ItemsSource = null;
-                LstSongs.ItemsSource = filtered;
-                TxtSongCount.Text = string.Format("{0} 首", filtered.Count);
+                LstSongs.ItemsSource = _displayedSongs;
+                TxtSongCount.Text = string.Format("{0} 首", _displayedSongs.Count);
 
                 SongEntry toSelect = null;
                 if (!string.IsNullOrEmpty(selectSongId))
                 {
-                    for (int i = 0; i < filtered.Count; i++)
+                    for (int i = 0; i < _displayedSongs.Count; i++)
                     {
-                        if (filtered[i].Id == selectSongId) { toSelect = filtered[i]; break; }
+                        if (_displayedSongs[i].Id == selectSongId) { toSelect = _displayedSongs[i]; break; }
                     }
                 }
-                if (toSelect == null && filtered.Count > 0) toSelect = filtered[0];
+                if (toSelect == null && _displayedSongs.Count > 0) toSelect = _displayedSongs[0];
                 LstSongs.SelectedItem = toSelect;
                 LoadSongIntoEditor(toSelect);
                 SyncHudSongSelection();
@@ -649,7 +652,7 @@ namespace AutoInstrumentPlayer.UI
         {
             if (_hudWindow != null && _config != null)
             {
-                _hudWindow.SyncSongs(_config.Songs, _selectedSong != null ? _selectedSong.Id : "");
+                _hudWindow.SyncSongs(_displayedSongs, _selectedSong != null ? _selectedSong.Id : "");
             }
         }
 
@@ -893,31 +896,33 @@ namespace AutoInstrumentPlayer.UI
 
         private void SwitchSongByOffset(int delta)
         {
-            if (_config.Songs.Count == 0) return;
+            List<SongEntry> activeList = (_displayedSongs != null && _displayedSongs.Count > 0) ? _displayedSongs : _config.Songs;
+            if (activeList == null || activeList.Count == 0) return;
+
             SaveCurrentSongEdits();
             _engine.Stop();
             int curIdx = 0;
-            for (int i = 0; i < _config.Songs.Count; i++)
+            for (int i = 0; i < activeList.Count; i++)
             {
-                if (_selectedSong != null && _config.Songs[i].Id == _selectedSong.Id)
+                if (_selectedSong != null && activeList[i].Id == _selectedSong.Id)
                 {
                     curIdx = i;
                     break;
                 }
             }
-            int nextIdx = (curIdx + delta + _config.Songs.Count) % _config.Songs.Count;
-            SongEntry nextSong = _config.Songs[nextIdx];
+            int nextIdx = (curIdx + delta + activeList.Count) % activeList.Count;
+            SongEntry nextSong = activeList[nextIdx];
             RefreshSongList(nextSong.Id);
             ConfigStore.Save(_config);
 
             TxtPlaybackBanner.Text = string.Format(
                 "✓ 已切换曲谱 [{0}/{1}]：{2} (按 {3} 开始演奏)",
-                nextIdx + 1, _config.Songs.Count, nextSong.Name, _config.KeyBindings.PlayPauseHotkey);
+                nextIdx + 1, activeList.Count, nextSong.Name, _config.KeyBindings.PlayPauseHotkey);
             TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
 
             if (_hudWindow != null && _hudWindow.IsVisible)
             {
-                _hudWindow.SyncSongs(_config.Songs, nextSong.Id);
+                _hudWindow.SyncSongs(activeList, nextSong.Id);
                 PlaybackStatusSnapshot snap = new PlaybackStatusSnapshot();
                 snap.SongName = nextSong.Name;
                 snap.State = PlaybackState.Stopped;
@@ -1652,7 +1657,7 @@ namespace AutoInstrumentPlayer.UI
                     _config.KeyBindings.PrevSongHotkey,
                     _config.KeyBindings.NextSongHotkey,
                     _config.KeyBindings.ToggleHudHotkey);
-                _hudWindow.SyncSongs(_config.Songs, _selectedSong != null ? _selectedSong.Id : "");
+                _hudWindow.SyncSongs(_displayedSongs, _selectedSong != null ? _selectedSong.Id : "");
                 PlaybackStatusSnapshot initSnap = new PlaybackStatusSnapshot();
                 initSnap.SongName = _selectedSong != null ? _selectedSong.Name : "";
                 initSnap.State = _engine.State;
