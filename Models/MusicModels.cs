@@ -267,6 +267,7 @@ namespace AutoInstrumentPlayer.Models
         public PlaybackSettings Settings { get; set; }
         public List<SongEntry> Songs { get; set; }
         public List<string> Folders { get; set; }
+        public List<string> DeletedPresetIds { get; set; }
         public string SelectedSongId { get; set; }
 
         public AppConfig()
@@ -275,6 +276,7 @@ namespace AutoInstrumentPlayer.Models
             Settings = new PlaybackSettings();
             Songs = new List<SongEntry>();
             Folders = new List<string>();
+            DeletedPresetIds = new List<string>();
             SelectedSongId = "";
         }
     }

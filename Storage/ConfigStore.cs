@@ -195,13 +195,16 @@ namespace AutoInstrumentPlayer.Storage
                 {
                     config.Settings.HudOpacity = 0.94;
                 }
-                if (config.Songs == null || config.Songs.Count == 0)
+                if (config.DeletedPresetIds == null) config.DeletedPresetIds = new List<string>();
+                if (config.Songs == null) config.Songs = new List<SongEntry>();
+
+                if (config.Songs.Count == 0 && config.DeletedPresetIds.Count == 0)
                 {
                     config.Songs = PresetSongs.GetDefaultSongs();
                     config.SelectedSongId = config.Songs[0].Id;
                     recoveredOrMigrated = true;
                 }
-                else if (string.IsNullOrEmpty(config.SelectedSongId))
+                else if (string.IsNullOrEmpty(config.SelectedSongId) && config.Songs.Count > 0)
                 {
                     config.SelectedSongId = config.Songs[0].Id;
                 }
@@ -400,6 +403,9 @@ namespace AutoInstrumentPlayer.Storage
             {
                 SongEntry def = defaults[i];
                 if (string.IsNullOrEmpty(def.Id) || !def.Id.StartsWith("preset-")) continue;
+
+                // Respect built-in songs explicitly deleted by the user (only restored when clicking "恢复内置曲")
+                if (config.DeletedPresetIds != null && config.DeletedPresetIds.Contains(def.Id)) continue;
 
                 int existingIdx = -1;
                 for (int j = 0; j < config.Songs.Count; j++)

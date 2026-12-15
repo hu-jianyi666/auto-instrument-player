@@ -2528,6 +2528,14 @@ namespace AutoInstrumentPlayer.UI
                 return;
             }
             _engine.Stop();
+            if (!string.IsNullOrEmpty(_selectedSong.Id) && _selectedSong.Id.StartsWith("preset-"))
+            {
+                if (_config.DeletedPresetIds == null) _config.DeletedPresetIds = new List<string>();
+                if (!_config.DeletedPresetIds.Contains(_selectedSong.Id))
+                {
+                    _config.DeletedPresetIds.Add(_selectedSong.Id);
+                }
+            }
             _config.Songs.Remove(_selectedSong);
             ConfigStore.Save(_config);
             RefreshSongList("");
@@ -2535,6 +2543,10 @@ namespace AutoInstrumentPlayer.UI
 
         private void BtnRestorePresets_Click(object sender, RoutedEventArgs e)
         {
+            if (_config.DeletedPresetIds != null)
+            {
+                _config.DeletedPresetIds.Clear();
+            }
             List<SongEntry> presets = PresetSongs.GetDefaultSongs();
             int updatedOrAdded = 0;
             for (int i = 0; i < presets.Count; i++)
