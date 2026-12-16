@@ -35,6 +35,128 @@ namespace AutoInstrumentPlayer.Models
         Paused = 2
     }
 
+    public enum SpeedControlMode
+    {
+        Constant = 0,   // 匀速模式：全曲恒定倍速
+        Curve = 1,      // 曲线模式：自定义多控制点速度曲线（支持渐快/渐慢/副歌加速）
+        SectionBpm = 2  // 分段变速模式：按曲谱内 @bpm / @speed 指令精准切段变速
+    }
+
+    public class SpeedCurvePoint
+    {
+        public double Position { get; set; }   // 0.0 .. 1.0 (progress through song)
+        public double Multiplier { get; set; } // 0.50 .. 2.00 (speed multiplier)
+
+        public SpeedCurvePoint()
+        {
+            Position = 0.0;
+            Multiplier = 1.0;
+        }
+
+        public SpeedCurvePoint(double pos, double mult)
+        {
+            Position = pos;
+            Multiplier = mult;
+        }
+    }
+
+    public static class SpeedCurveHelper
+    {
+        public static List<SpeedCurvePoint> GetPresetCurve(string presetKey)
+        {
+            List<SpeedCurvePoint> pts = new List<SpeedCurvePoint>();
+            string key = (presetKey ?? "FLAT").Trim().ToUpperInvariant();
+            if (key == "ACCEL")
+            {
+                pts.Add(new SpeedCurvePoint(0.0, 0.85));
+                pts.Add(new SpeedCurvePoint(0.45, 1.00));
+                pts.Add(new SpeedCurvePoint(0.78, 1.22));
+                pts.Add(new SpeedCurvePoint(1.0, 1.42));
+            }
+            else if (key == "DECEL")
+            {
+                pts.Add(new SpeedCurvePoint(0.0, 1.25));
+                pts.Add(new SpeedCurvePoint(0.55, 1.05));
+                pts.Add(new SpeedCurvePoint(1.0, 0.78));
+            }
+            else if (key == "CHORUS")
+            {
+                pts.Add(new SpeedCurvePoint(0.0, 0.90));
+                pts.Add(new SpeedCurvePoint(0.30, 0.95));
+                pts.Add(new SpeedCurvePoint(0.52, 1.28));
+                pts.Add(new SpeedCurvePoint(0.80, 1.28));
+                pts.Add(new SpeedCurvePoint(1.0, 0.92));
+            }
+            else if (key == "STAIR")
+            {
+                pts.Add(new SpeedCurvePoint(0.0, 0.85));
+                pts.Add(new SpeedCurvePoint(0.32, 0.85));
+                pts.Add(new SpeedCurvePoint(0.35, 1.08));
+                pts.Add(new SpeedCurvePoint(0.67, 1.08));
+                pts.Add(new SpeedCurvePoint(0.70, 1.35));
+                pts.Add(new SpeedCurvePoint(1.0, 1.35));
+            }
+            else
+            {
+                pts.Add(new SpeedCurvePoint(0.0, 1.0));
+                pts.Add(new SpeedCurvePoint(1.0, 1.0));
+            }
+            return pts;
+        }
+
+        public static List<SpeedCurvePoint> NormalizeCurve(List<SpeedCurvePoint> raw)
+        {
+            List<SpeedCurvePoint> pts = new List<SpeedCurvePoint>();
+            if (raw != null)
+            {
+                for (int i = 0; i < raw.Count; i++)
+                {
+                    if (raw[i] == null) continue;
+                    double p = Math.Max(0.0, Math.Min(1.0, raw[i].Position));
+                    double m = Math.Max(0.50, Math.Min(2.00, raw[i].Multiplier));
+                    pts.Add(new SpeedCurvePoint(p, m));
+                }
+            }
+            if (pts.Count < 2)
+            {
+                return GetPresetCurve("FLAT");
+            }
+            pts.Sort(delegate (SpeedCurvePoint a, SpeedCurvePoint b) { return a.Position.CompareTo(b.Position); });
+            pts[0].Position = 0.0;
+            pts[pts.Count - 1].Position = 1.0;
+            return pts;
+        }
+
+        /// <summary>
+        /// Evaluates smooth S-curve (overshoot-free cubic Hermite smoothstep) speed multiplier at progress [0..1].
+        /// </summary>
+        public static double Evaluate(List<SpeedCurvePoint> points, double progress)
+        {
+            if (points == null || points.Count == 0) return 1.0;
+            if (points.Count == 1) return Math.Max(0.50, Math.Min(2.00, points[0].Multiplier));
+
+            double x = Math.Max(0.0, Math.Min(1.0, progress));
+            if (x <= points[0].Position) return points[0].Multiplier;
+            if (x >= points[points.Count - 1].Position) return points[points.Count - 1].Multiplier;
+
+            for (int i = 0; i < points.Count - 1; i++)
+            {
+                SpeedCurvePoint a = points[i];
+                SpeedCurvePoint b = points[i + 1];
+                if (x >= a.Position && x <= b.Position)
+                {
+                    double span = b.Position - a.Position;
+                    if (span <= 0.0001) return b.Multiplier;
+                    double t = (x - a.Position) / span;
+                    double smooth = t * t * (3.0 - 2.0 * t);
+                    double val = a.Multiplier + (b.Multiplier - a.Multiplier) * smooth;
+                    return Math.Max(0.50, Math.Min(2.00, val));
+                }
+            }
+            return points[points.Count - 1].Multiplier;
+        }
+    }
+
     public class NotePitch
     {
         public int Degree;      // 1..7 (0 = rest)
@@ -86,11 +208,15 @@ namespace AutoInstrumentPlayer.Models
         public string RawToken;
         public int LineNumber;
         public string LyricLine;
+        public int EventBpm;
+        public double EventSpeedScale;
 
         public ScoreEvent()
         {
             Notes = new List<NotePitch>();
             Beats = 1.0;
+            EventBpm = 0;
+            EventSpeedScale = 1.0;
         }
 
         public bool IsRest
@@ -129,6 +255,7 @@ namespace AutoInstrumentPlayer.Models
         public List<ScoreEvent> Events;
         public List<string> Warnings;
         public double TotalBeats;
+        public bool HasSectionTempoChanges;
 
         public ParsedScore()
         {
@@ -149,6 +276,8 @@ namespace AutoInstrumentPlayer.Models
         public string Notes { get; set; }
         public bool IsFavorite { get; set; }
         public string Folder { get; set; }
+        public int SpeedMode { get; set; }
+        public List<SpeedCurvePoint> SpeedCurve { get; set; }
 
         public string StarGlyph
         {
@@ -169,6 +298,8 @@ namespace AutoInstrumentPlayer.Models
             ScoreText = "";
             Notes = "";
             Folder = "";
+            SpeedMode = (int)SpeedControlMode.Constant;
+            SpeedCurve = SpeedCurveHelper.GetPresetCurve("FLAT");
         }
     }
 
@@ -202,6 +333,8 @@ namespace AutoInstrumentPlayer.Models
     public class PlaybackSettings
     {
         public double SpeedMultiplier { get; set; }
+        public int SpeedMode { get; set; }
+        public List<SpeedCurvePoint> ActiveSpeedCurve { get; set; }
         public int CountdownMs { get; set; }
         public int ModifierLeadMs { get; set; }
         public int ModifierTailMs { get; set; }
@@ -232,6 +365,8 @@ namespace AutoInstrumentPlayer.Models
         public PlaybackSettings()
         {
             SpeedMultiplier = 1.0;
+            SpeedMode = (int)SpeedControlMode.Constant;
+            ActiveSpeedCurve = SpeedCurveHelper.GetPresetCurve("FLAT");
             CountdownMs = 600;
             ModifierLeadMs = 18;
             ModifierTailMs = 15;

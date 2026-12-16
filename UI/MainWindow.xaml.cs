@@ -69,6 +69,9 @@ namespace AutoInstrumentPlayer.UI
         private readonly TextBlock[] _deckNoteLabels = new TextBlock[8];
         private readonly TextBlock[] _deckKeyLabels = new TextBlock[8];
         private TextBox[] _keyBindingBoxes;
+        private int _draggingCurveNodeIdx = -1;
+        private System.Windows.Shapes.Line _curvePlayheadLine;
+        private double _lastCurveProgress = -1.0;
 
         public MainWindow()
         {
@@ -517,6 +520,15 @@ namespace AutoInstrumentPlayer.UI
 
                 SldSpeed.Value = Math.Max(0.5, Math.Min(2.0, s.SpeedMultiplier));
                 TxtSpeedLabel.Text = string.Format(CultureInfo.InvariantCulture, "倍速 {0:0.00}x", SldSpeed.Value);
+                if (CmbSpeedMode != null)
+                {
+                    CmbSpeedMode.SelectedIndex = Math.Max(0, Math.Min(2, s.SpeedMode));
+                }
+                if (CurveEditorBorder != null)
+                {
+                    CurveEditorBorder.Visibility = (s.SpeedMode == (int)SpeedControlMode.Curve) ? Visibility.Visible : Visibility.Collapsed;
+                }
+                UpdateCurveToggleButtonVisual();
                 ChkLoop.IsChecked = s.LoopPlayback;
                 ChkFloatingHud.IsChecked = s.ShowFloatingHud;
                 ChkObsDwmHide.IsChecked = s.ObsDwmHideHud;
@@ -594,6 +606,11 @@ namespace AutoInstrumentPlayer.UI
                 BtnAdminStatus.Background = new SolidColorBrush(Color.FromRgb(6, 78, 59));
                 BtnAdminStatus.BorderBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
                 BtnAdminStatus.IsEnabled = false;
+                if (TxtDragDropHint != null)
+                {
+                    TxtDragDropHint.Text = "📋 管理员模式：复制文件后 Ctrl+V 或点下方导入";
+                    TxtDragDropHint.ToolTip = "Windows 系统安全机制禁止普通资源管理器向管理员窗口拖拽文件；你可以直接选中曲谱文件 Ctrl+C，再切回本窗口按 Ctrl+V 一键导入，或点击下方「批量导入曲谱」";
+                }
             }
             else
             {
@@ -601,6 +618,11 @@ namespace AutoInstrumentPlayer.UI
                 BtnAdminStatus.Background = new SolidColorBrush(Color.FromRgb(120, 53, 15));
                 BtnAdminStatus.BorderBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
                 BtnAdminStatus.ToolTip = "若游戏以管理员身份运行，普通权限可能无法发送键鼠信号；点击此按钮一键提权重启";
+                if (TxtDragDropHint != null)
+                {
+                    TxtDragDropHint.Text = "📥 支持拖入 / Ctrl+V 粘贴文件 · 右键新建文件夹";
+                    TxtDragDropHint.ToolTip = "支持直接拖入 .txt/.json/.mid 曲谱，或复制文件后按 Ctrl+V 批量导入";
+                }
             }
         }
 
@@ -717,7 +739,22 @@ namespace AutoInstrumentPlayer.UI
                 TxtBpm.Text = song.Bpm.ToString();
                 TxtSongDescription.Text = string.IsNullOrEmpty(song.Notes) ? "提示：在下方直接编写简谱，或使用上方快捷按钮插入音符。" : song.Notes;
                 TxtScoreEditor.Text = song.ScoreText ?? "";
+
+                song.SpeedCurve = SpeedCurveHelper.NormalizeCurve(song.SpeedCurve);
+                int songMode = Math.Max(0, Math.Min(2, song.SpeedMode));
+                _config.Settings.SpeedMode = songMode;
+                _config.Settings.ActiveSpeedCurve = song.SpeedCurve;
+                if (CmbSpeedMode != null)
+                {
+                    CmbSpeedMode.SelectedIndex = songMode;
+                }
+                if (CurveEditorBorder != null)
+                {
+                    CurveEditorBorder.Visibility = (songMode == (int)SpeedControlMode.Curve) ? Visibility.Visible : Visibility.Collapsed;
+                }
+                UpdateCurveToggleButtonVisual();
                 ReparseEditorScore();
+                RenderSpeedCurveCanvas();
             }
             finally
             {
@@ -746,8 +783,8 @@ namespace AutoInstrumentPlayer.UI
 
             _parsedScore = ScoreParser.Parse(TxtScoreEditor.Text, fallbackBpm);
 
-            double speed = _config != null ? _config.Settings.SpeedMultiplier : 1.0;
-            double totalSeconds = (_parsedScore.TotalBeats * 60.0 / Math.Max(20, _parsedScore.Bpm)) / Math.Max(0.25, speed);
+            PlaybackSettings curSettings = _config != null ? _config.Settings : null;
+            double totalSeconds = PlaybackEngine.EstimateTotalSeconds(_parsedScore, curSettings);
             int noteEvents = 0;
             int chordEvents = 0;
             for (int i = 0; i < _parsedScore.Events.Count; i++)
@@ -759,19 +796,28 @@ namespace AutoInstrumentPlayer.UI
                 }
             }
 
+            int modeVal = curSettings != null ? curSettings.SpeedMode : (int)SpeedControlMode.Constant;
+            string modeTag = (modeVal == (int)SpeedControlMode.Curve) ? "曲线变速" :
+                             (modeVal == (int)SpeedControlMode.SectionBpm) ? "分段@bpm" : "匀速";
             string chordPart = chordEvents > 0 ? string.Format(" (含 {0} 处和音)", chordEvents) : "";
             TxtParseSummary.Text = string.Format(
-                "已解析 {0} 个音符{1} · 共 {2:0.#} 拍 · 预计时长 {3:0.0} 秒 (生效 BPM: {4})",
-                noteEvents, chordPart, _parsedScore.TotalBeats, totalSeconds, _parsedScore.Bpm);
+                "已解析 {0} 个音符{1} · 共 {2:0.#} 拍 · 预计时长 {3:0.0} 秒 · {4} (基准 BPM: {5})",
+                noteEvents, chordPart, _parsedScore.TotalBeats, totalSeconds, modeTag, _parsedScore.Bpm);
 
             if (_parsedScore.Warnings.Count > 0)
             {
                 TxtParseWarnings.Text = string.Format("提示({0}): {1}", _parsedScore.Warnings.Count, _parsedScore.Warnings[0]);
             }
+            else if (_parsedScore.HasSectionTempoChanges && modeVal != (int)SpeedControlMode.SectionBpm)
+            {
+                TxtParseWarnings.Text = "检测到谱内 @bpm/@speed 变速指令，切到「分段@bpm」模式即可分段生效";
+            }
             else
             {
                 TxtParseWarnings.Text = "";
             }
+
+            UpdateCurveInfoText();
         }
 
         // ==================== PLAYBACK CONTROLS ====================
@@ -932,6 +978,10 @@ namespace AutoInstrumentPlayer.UI
             TxtSpeedLabel.Text = string.Format(CultureInfo.InvariantCulture, "倍速 {0:0.00}x", next);
             _isLoadingUi = false;
             ReparseEditorScore();
+            if (CurveEditorBorder != null && CurveEditorBorder.Visibility == Visibility.Visible)
+            {
+                RenderSpeedCurveCanvas();
+            }
             ConfigStore.Save(_config);
             TxtPlaybackBanner.Text = string.Format(CultureInfo.InvariantCulture, "⚡ 实时倍速已调至 {0:0.00}x", next);
             TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
@@ -1074,6 +1124,7 @@ namespace AutoInstrumentPlayer.UI
                 {
                     _hudWindow.UpdateSnapshot(snap);
                 }
+                UpdateSpeedCurvePlayhead(snap.State == PlaybackState.Stopped ? -1.0 : snap.ProgressRatio);
             }));
         }
 
@@ -1261,6 +1312,45 @@ namespace AutoInstrumentPlayer.UI
                     TxtScoreEditor.CaretIndex = caret + 1;
                     TxtScoreEditor.Focus();
                 }
+            }
+            else if (tag == "BPM_CHANGE")
+            {
+                int curBpm = 100;
+                if (TxtBpm != null) int.TryParse(TxtBpm.Text.Trim(), out curBpm);
+                if (curBpm < 20 || curBpm > 360) curBpm = 100;
+                int suggested = Math.Min(360, curBpm + 20);
+                string input = ShowDarkInputDialog(
+                    "插入分段变速指令 (@bpm)",
+                    "请输入从光标处开始的新段落 BPM（范围 20-360，例如越往后越快可逐段加高）：",
+                    suggested.ToString());
+                if (string.IsNullOrWhiteSpace(input)) return;
+                int newBpm;
+                if (!int.TryParse(input.Trim(), out newBpm) || newBpm < 20 || newBpm > 360)
+                {
+                    MessageBox.Show("请输入 20 到 360 之间的整数 BPM。", "格式提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                string insertBlock = "\r\n@bpm " + newBpm.ToString() + "\r\n";
+                InsertTextAtCaret(insertBlock);
+
+                if (_config != null)
+                {
+                    _config.Settings.SpeedMode = (int)SpeedControlMode.SectionBpm;
+                    if (_selectedSong != null) _selectedSong.SpeedMode = (int)SpeedControlMode.SectionBpm;
+                    _isLoadingUi = true;
+                    if (CmbSpeedMode != null) CmbSpeedMode.SelectedIndex = (int)SpeedControlMode.SectionBpm;
+                    if (CurveEditorBorder != null) CurveEditorBorder.Visibility = Visibility.Collapsed;
+                    _isLoadingUi = false;
+                    UpdateCurveToggleButtonVisual();
+                }
+
+                SaveCurrentSongEdits();
+                ReparseEditorScore();
+                if (_config != null) ConfigStore.Save(_config);
+
+                TxtPlaybackBanner.Text = string.Format("✓ 已插入分段变速 @bpm {0} 并自动切换为「分段@bpm」模式", newBpm);
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
             }
             else if (tag == "BACKSPACE")
             {
@@ -2143,12 +2233,34 @@ namespace AutoInstrumentPlayer.UI
             return ext == ".txt" || ext == ".json" || ext == ".mid" || ext == ".midi";
         }
 
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            // Support Ctrl+V pasting copied .txt/.json/.mid files directly from Explorer (works in BOTH Normal and Admin modes!)
+            if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                try
+                {
+                    if (Clipboard.ContainsFileDropList())
+                    {
+                        System.Collections.Specialized.StringCollection sc = Clipboard.GetFileDropList();
+                        if (sc != null && sc.Count > 0)
+                        {
+                            string[] files = new string[sc.Count];
+                            sc.CopyTo(files, 0);
+                            e.Handled = true;
+                            ImportFilesBatch(files);
+                            return;
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
         private void Window_PreviewDragOver(object sender, DragEventArgs e)
         {
             if (!e.Data.GetDataPresent(DataFormats.FileDrop))
             {
-                e.Effects = DragDropEffects.None;
-                e.Handled = true;
                 return;
             }
 
@@ -2616,7 +2728,496 @@ namespace AutoInstrumentPlayer.UI
             _config.Settings.SpeedMultiplier = Math.Round(SldSpeed.Value, 2);
             TxtSpeedLabel.Text = string.Format(CultureInfo.InvariantCulture, "倍速 {0:0.00}x", _config.Settings.SpeedMultiplier);
             ReparseEditorScore();
+            if (CurveEditorBorder != null && CurveEditorBorder.Visibility == Visibility.Visible)
+            {
+                RenderSpeedCurveCanvas();
+            }
             ConfigStore.Save(_config);
+        }
+
+        // ==================== 3-MODE DYNAMIC SPEED & INTERACTIVE CURVE EDITOR ====================
+
+        private const double CurvePadLeft = 36.0;
+        private const double CurvePadRight = 14.0;
+        private const double CurvePadTop = 12.0;
+        private const double CurvePadBottom = 18.0;
+
+        private List<SpeedCurvePoint> GetActiveEditableCurve()
+        {
+            if (_selectedSong != null)
+            {
+                if (_selectedSong.SpeedCurve == null || _selectedSong.SpeedCurve.Count < 2)
+                {
+                    _selectedSong.SpeedCurve = SpeedCurveHelper.GetPresetCurve("FLAT");
+                }
+                if (_config != null)
+                {
+                    _config.Settings.ActiveSpeedCurve = _selectedSong.SpeedCurve;
+                }
+                return _selectedSong.SpeedCurve;
+            }
+            if (_config != null)
+            {
+                if (_config.Settings.ActiveSpeedCurve == null || _config.Settings.ActiveSpeedCurve.Count < 2)
+                {
+                    _config.Settings.ActiveSpeedCurve = SpeedCurveHelper.GetPresetCurve("FLAT");
+                }
+                return _config.Settings.ActiveSpeedCurve;
+            }
+            return SpeedCurveHelper.GetPresetCurve("FLAT");
+        }
+
+        private void CmbSpeedMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingUi || _config == null || CmbSpeedMode == null) return;
+            int mode = Math.Max(0, Math.Min(2, CmbSpeedMode.SelectedIndex));
+            _config.Settings.SpeedMode = mode;
+            if (_selectedSong != null)
+            {
+                _selectedSong.SpeedMode = mode;
+                _config.Settings.ActiveSpeedCurve = GetActiveEditableCurve();
+            }
+
+            if (CurveEditorBorder != null)
+            {
+                CurveEditorBorder.Visibility = (mode == (int)SpeedControlMode.Curve) ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            UpdateCurveToggleButtonVisual();
+            ReparseEditorScore();
+            if (mode == (int)SpeedControlMode.Curve)
+            {
+                RenderSpeedCurveCanvas();
+            }
+            ConfigStore.Save(_config);
+
+            if (mode == (int)SpeedControlMode.Constant)
+            {
+                TxtPlaybackBanner.Text = string.Format(CultureInfo.InvariantCulture, "✓ 已切换为「匀速模式」：全曲恒定 {0:0.00}x 倍速（游戏内 F11/F12 可随时加减）", _config.Settings.SpeedMultiplier);
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            }
+            else if (mode == (int)SpeedControlMode.Curve)
+            {
+                TxtPlaybackBanner.Text = "📈 已切换为「曲线模式」：拖动控制点自定义渐快/渐慢曲线，每首歌自动独立保存";
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            }
+            else
+            {
+                TxtPlaybackBanner.Text = "⚡ 已切换为「分段@bpm 模式」：在曲谱中插入 @bpm 120 即可按段落精准变速";
+                TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+            }
+        }
+
+        private void BtnToggleCurvePanel_Click(object sender, RoutedEventArgs e)
+        {
+            if (CurveEditorBorder == null || _config == null) return;
+            bool willShow = (CurveEditorBorder.Visibility != Visibility.Visible);
+            CurveEditorBorder.Visibility = willShow ? Visibility.Visible : Visibility.Collapsed;
+
+            if (willShow && _config.Settings.SpeedMode != (int)SpeedControlMode.Curve)
+            {
+                _isLoadingUi = true;
+                _config.Settings.SpeedMode = (int)SpeedControlMode.Curve;
+                if (_selectedSong != null)
+                {
+                    _selectedSong.SpeedMode = (int)SpeedControlMode.Curve;
+                    _config.Settings.ActiveSpeedCurve = GetActiveEditableCurve();
+                }
+                if (CmbSpeedMode != null) CmbSpeedMode.SelectedIndex = (int)SpeedControlMode.Curve;
+                _isLoadingUi = false;
+                ReparseEditorScore();
+                ConfigStore.Save(_config);
+            }
+
+            UpdateCurveToggleButtonVisual();
+            if (willShow)
+            {
+                RenderSpeedCurveCanvas();
+            }
+        }
+
+        private void UpdateCurveToggleButtonVisual()
+        {
+            if (BtnToggleCurvePanel == null || CurveEditorBorder == null) return;
+            bool open = (CurveEditorBorder.Visibility == Visibility.Visible);
+            BtnToggleCurvePanel.Content = open ? "📈 收起曲线" : "📈 调曲线";
+        }
+
+        private void BtnCurvePreset_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null || _config == null) return;
+            string presetKey = btn.Tag.ToString();
+
+            List<SpeedCurvePoint> preset = SpeedCurveHelper.GetPresetCurve(presetKey);
+            if (_selectedSong != null)
+            {
+                _selectedSong.SpeedCurve = preset;
+                _selectedSong.SpeedMode = (int)SpeedControlMode.Curve;
+            }
+            _config.Settings.ActiveSpeedCurve = preset;
+            _config.Settings.SpeedMode = (int)SpeedControlMode.Curve;
+
+            _isLoadingUi = true;
+            if (CmbSpeedMode != null) CmbSpeedMode.SelectedIndex = (int)SpeedControlMode.Curve;
+            if (CurveEditorBorder != null) CurveEditorBorder.Visibility = Visibility.Visible;
+            _isLoadingUi = false;
+
+            UpdateCurveToggleButtonVisual();
+            ReparseEditorScore();
+            RenderSpeedCurveCanvas();
+            ConfigStore.Save(_config);
+
+            string label = btn.Content != null ? btn.Content.ToString() : presetKey;
+            TxtPlaybackBanner.Text = string.Format("📈 已应用速度曲线预设「{0}」（可直接拖动圆点微调）", label);
+            TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+        }
+
+        private void SpeedCurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            RenderSpeedCurveCanvas();
+        }
+
+        private double CurvePosToX(double pos, double width)
+        {
+            double innerW = Math.Max(40.0, width - CurvePadLeft - CurvePadRight);
+            return CurvePadLeft + Math.Max(0.0, Math.Min(1.0, pos)) * innerW;
+        }
+
+        private double CurveMultToY(double mult, double height)
+        {
+            double innerH = Math.Max(24.0, height - CurvePadTop - CurvePadBottom);
+            double norm = (Math.Max(0.50, Math.Min(2.00, mult)) - 0.50) / 1.50;
+            return CurvePadTop + (1.0 - norm) * innerH;
+        }
+
+        private double XToCurvePos(double x, double width)
+        {
+            double innerW = Math.Max(40.0, width - CurvePadLeft - CurvePadRight);
+            return Math.Max(0.0, Math.Min(1.0, (x - CurvePadLeft) / innerW));
+        }
+
+        private double YToCurveMult(double y, double height)
+        {
+            double innerH = Math.Max(24.0, height - CurvePadTop - CurvePadBottom);
+            double norm = 1.0 - Math.Max(0.0, Math.Min(1.0, (y - CurvePadTop) / innerH));
+            return Math.Round(0.50 + norm * 1.50, 2);
+        }
+
+        private void UpdateCurveInfoText()
+        {
+            if (TxtCurveInfo == null) return;
+            List<SpeedCurvePoint> pts = GetActiveEditableCurve();
+            if (pts == null || pts.Count < 2)
+            {
+                TxtCurveInfo.Text = "拖动圆点调速 · 双击空白加点 · 右键圆点删点";
+                return;
+            }
+            double minM = 9.0, maxM = 0.0;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (pts[i].Multiplier < minM) minM = pts[i].Multiplier;
+                if (pts[i].Multiplier > maxM) maxM = pts[i].Multiplier;
+            }
+            double baseBpm = (_parsedScore != null && _parsedScore.Bpm >= 20) ? _parsedScore.Bpm : 80.0;
+            double globalMult = (_config != null) ? _config.Settings.SpeedMultiplier : 1.0;
+            int minBpm = (int)Math.Round(Math.Max(20.0, Math.Min(480.0, baseBpm * globalMult * minM)));
+            int maxBpm = (int)Math.Round(Math.Max(20.0, Math.Min(480.0, baseBpm * globalMult * maxM)));
+            TxtCurveInfo.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} 个控制点 · 曲线 {1:0.00}x~{2:0.00}x ({3}~{4} BPM) · 双击加点 · 右键删点",
+                pts.Count, minM, maxM, minBpm, maxBpm);
+        }
+
+        private void RenderSpeedCurveCanvas()
+        {
+            if (SpeedCurveCanvas == null) return;
+            double w = SpeedCurveCanvas.ActualWidth;
+            double h = SpeedCurveCanvas.ActualHeight;
+            if (w < 60 || h < 40) return;
+
+            SpeedCurveCanvas.Children.Clear();
+            _curvePlayheadLine = null;
+
+            List<SpeedCurvePoint> pts = GetActiveEditableCurve();
+            if (pts == null || pts.Count < 2) return;
+
+            // 1. Horizontal grid lines & Y-axis labels (2.0x, 1.5x, 1.0x, 0.5x)
+            double[] yTicks = new double[] { 2.0, 1.5, 1.0, 0.5 };
+            for (int i = 0; i < yTicks.Length; i++)
+            {
+                double mv = yTicks[i];
+                double y = CurveMultToY(mv, h);
+                bool isBaseline = Math.Abs(mv - 1.0) < 0.01;
+
+                System.Windows.Shapes.Line hLine = new System.Windows.Shapes.Line();
+                hLine.X1 = CurvePadLeft;
+                hLine.X2 = w - CurvePadRight;
+                hLine.Y1 = y;
+                hLine.Y2 = y;
+                hLine.Stroke = isBaseline
+                    ? new SolidColorBrush(Color.FromArgb(145, 56, 189, 248))
+                    : new SolidColorBrush(Color.FromArgb(65, 71, 85, 105));
+                hLine.StrokeThickness = isBaseline ? 1.1 : 0.8;
+                if (isBaseline) hLine.StrokeDashArray = new DoubleCollection(new double[] { 4, 3 });
+                hLine.IsHitTestVisible = false;
+                SpeedCurveCanvas.Children.Add(hLine);
+
+                TextBlock lbl = new TextBlock();
+                lbl.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0}x", mv);
+                lbl.FontSize = 9.5;
+                lbl.Foreground = isBaseline
+                    ? new SolidColorBrush(Color.FromRgb(56, 189, 248))
+                    : new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                lbl.IsHitTestVisible = false;
+                Canvas.SetLeft(lbl, 3);
+                Canvas.SetTop(lbl, y - 7);
+                SpeedCurveCanvas.Children.Add(lbl);
+            }
+
+            // 2. Vertical grid lines & X-axis labels (0%, 25%, 50%, 75%, 100%)
+            double[] xTicks = new double[] { 0.0, 0.25, 0.5, 0.75, 1.0 };
+            for (int i = 0; i < xTicks.Length; i++)
+            {
+                double pv = xTicks[i];
+                double x = CurvePosToX(pv, w);
+
+                System.Windows.Shapes.Line vLine = new System.Windows.Shapes.Line();
+                vLine.X1 = x;
+                vLine.X2 = x;
+                vLine.Y1 = CurvePadTop;
+                vLine.Y2 = h - CurvePadBottom;
+                vLine.Stroke = new SolidColorBrush(Color.FromArgb(50, 71, 85, 105));
+                vLine.StrokeThickness = 0.8;
+                vLine.IsHitTestVisible = false;
+                SpeedCurveCanvas.Children.Add(vLine);
+
+                TextBlock lbl = new TextBlock();
+                lbl.Text = string.Format("{0}%", (int)Math.Round(pv * 100));
+                lbl.FontSize = 9;
+                lbl.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                lbl.IsHitTestVisible = false;
+                double offset = (i == 0) ? 0 : (i == xTicks.Length - 1 ? -24 : -10);
+                Canvas.SetLeft(lbl, x + offset);
+                Canvas.SetTop(lbl, h - CurvePadBottom + 2);
+                SpeedCurveCanvas.Children.Add(lbl);
+            }
+
+            // 3. Smooth filled area + bright cyan curve line (64 samples)
+            const int samples = 64;
+            PointCollection polyPts = new PointCollection();
+            PointCollection fillPts = new PointCollection();
+            double bottomY = h - CurvePadBottom;
+            fillPts.Add(new Point(CurvePosToX(0.0, w), bottomY));
+            for (int s = 0; s <= samples; s++)
+            {
+                double p = (double)s / samples;
+                double m = SpeedCurveHelper.Evaluate(pts, p);
+                Point pt = new Point(CurvePosToX(p, w), CurveMultToY(m, h));
+                polyPts.Add(pt);
+                fillPts.Add(pt);
+            }
+            fillPts.Add(new Point(CurvePosToX(1.0, w), bottomY));
+
+            System.Windows.Shapes.Polygon area = new System.Windows.Shapes.Polygon();
+            area.Points = fillPts;
+            area.Fill = new SolidColorBrush(Color.FromArgb(46, 14, 165, 233));
+            area.IsHitTestVisible = false;
+            SpeedCurveCanvas.Children.Add(area);
+
+            System.Windows.Shapes.Polyline line = new System.Windows.Shapes.Polyline();
+            line.Points = polyPts;
+            line.Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            line.StrokeThickness = 2.2;
+            line.IsHitTestVisible = false;
+            SpeedCurveCanvas.Children.Add(line);
+
+            // 4. Live emerald playback progress playhead line
+            _curvePlayheadLine = new System.Windows.Shapes.Line();
+            _curvePlayheadLine.Y1 = CurvePadTop;
+            _curvePlayheadLine.Y2 = h - CurvePadBottom;
+            _curvePlayheadLine.Stroke = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+            _curvePlayheadLine.StrokeThickness = 1.6;
+            _curvePlayheadLine.IsHitTestVisible = false;
+            _curvePlayheadLine.Visibility = Visibility.Collapsed;
+            SpeedCurveCanvas.Children.Add(_curvePlayheadLine);
+            if (_lastCurveProgress >= 0.0)
+            {
+                UpdateSpeedCurvePlayhead(_lastCurveProgress);
+            }
+
+            // 5. Draggable control point ellipses
+            double baseBpm = (_parsedScore != null && _parsedScore.Bpm >= 20) ? _parsedScore.Bpm : 80.0;
+            double globalMult = (_config != null) ? _config.Settings.SpeedMultiplier : 1.0;
+
+            for (int i = 0; i < pts.Count; i++)
+            {
+                int nodeIndex = i;
+                SpeedCurvePoint cp = pts[i];
+                double cx = CurvePosToX(cp.Position, w);
+                double cy = CurveMultToY(cp.Multiplier, h);
+                bool isEndpoint = (i == 0 || i == pts.Count - 1);
+
+                System.Windows.Shapes.Ellipse dot = new System.Windows.Shapes.Ellipse();
+                dot.Width = 12;
+                dot.Height = 12;
+                dot.Fill = isEndpoint
+                    ? new SolidColorBrush(Color.FromRgb(251, 191, 36))
+                    : new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                dot.Stroke = new SolidColorBrush(Color.FromRgb(248, 250, 252));
+                dot.StrokeThickness = (_draggingCurveNodeIdx == i) ? 2.4 : 1.5;
+                dot.Cursor = Cursors.Hand;
+
+                int nodeBpm = (int)Math.Round(Math.Max(20.0, Math.Min(480.0, baseBpm * globalMult * cp.Multiplier)));
+                dot.ToolTip = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "进度 {0}% · 曲线 {1:0.00}x (约 {2} BPM){3}",
+                    (int)Math.Round(cp.Position * 100),
+                    cp.Multiplier,
+                    nodeBpm,
+                    isEndpoint ? " · 上下拖动" : " · 拖动调速 / 右键删除");
+
+                dot.MouseLeftButtonDown += delegate (object s, MouseButtonEventArgs ev)
+                {
+                    _draggingCurveNodeIdx = nodeIndex;
+                    SpeedCurveCanvas.CaptureMouse();
+                    ev.Handled = true;
+                };
+
+                dot.MouseRightButtonDown += delegate (object s, MouseButtonEventArgs ev)
+                {
+                    if (isEndpoint) return;
+                    List<SpeedCurvePoint> cur = GetActiveEditableCurve();
+                    if (cur != null && cur.Count > 2 && nodeIndex > 0 && nodeIndex < cur.Count - 1)
+                    {
+                        cur.RemoveAt(nodeIndex);
+                        _draggingCurveNodeIdx = -1;
+                        ReparseEditorScore();
+                        RenderSpeedCurveCanvas();
+                        if (_config != null) ConfigStore.Save(_config);
+                    }
+                    ev.Handled = true;
+                };
+
+                Canvas.SetLeft(dot, cx - 6);
+                Canvas.SetTop(dot, cy - 6);
+                SpeedCurveCanvas.Children.Add(dot);
+
+                // Compact value label above/below node
+                TextBlock tag = new TextBlock();
+                tag.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.00}x", cp.Multiplier);
+                tag.FontSize = 9;
+                tag.FontWeight = FontWeights.SemiBold;
+                tag.Foreground = isEndpoint
+                    ? new SolidColorBrush(Color.FromRgb(253, 230, 138))
+                    : new SolidColorBrush(Color.FromRgb(186, 230, 253));
+                tag.IsHitTestVisible = false;
+                double labelX = Math.Max(CurvePadLeft, Math.Min(w - CurvePadRight - 28, cx - 13));
+                double labelY = (cy > CurvePadTop + 16) ? (cy - 18) : (cy + 8);
+                Canvas.SetLeft(tag, labelX);
+                Canvas.SetTop(tag, labelY);
+                SpeedCurveCanvas.Children.Add(tag);
+            }
+
+            UpdateCurveInfoText();
+        }
+
+        private void UpdateSpeedCurvePlayhead(double progress)
+        {
+            _lastCurveProgress = progress;
+            if (_curvePlayheadLine == null || SpeedCurveCanvas == null) return;
+            if (progress < 0.0 || CurveEditorBorder == null || CurveEditorBorder.Visibility != Visibility.Visible)
+            {
+                _curvePlayheadLine.Visibility = Visibility.Collapsed;
+                return;
+            }
+            double w = SpeedCurveCanvas.ActualWidth;
+            double h = SpeedCurveCanvas.ActualHeight;
+            if (w < 60 || h < 40) return;
+
+            double x = CurvePosToX(progress, w);
+            _curvePlayheadLine.X1 = x;
+            _curvePlayheadLine.X2 = x;
+            _curvePlayheadLine.Y1 = CurvePadTop;
+            _curvePlayheadLine.Y2 = h - CurvePadBottom;
+            _curvePlayheadLine.Visibility = Visibility.Visible;
+        }
+
+        private void SpeedCurveCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (SpeedCurveCanvas == null || _config == null) return;
+            if (e.ClickCount >= 2)
+            {
+                Point p = e.GetPosition(SpeedCurveCanvas);
+                double pos = Math.Round(XToCurvePos(p.X, SpeedCurveCanvas.ActualWidth), 3);
+                double mult = YToCurveMult(p.Y, SpeedCurveCanvas.ActualHeight);
+                if (pos < 0.03) pos = 0.03;
+                if (pos > 0.97) pos = 0.97;
+
+                List<SpeedCurvePoint> pts = GetActiveEditableCurve();
+                if (pts.Count >= 16)
+                {
+                    TxtPlaybackBanner.Text = "提示：最多支持 16 个曲线控制点（可右键多余圆点删除）";
+                    TxtPlaybackBanner.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+                    return;
+                }
+
+                pts.Add(new SpeedCurvePoint(pos, mult));
+                pts.Sort(delegate (SpeedCurvePoint a, SpeedCurvePoint b) { return a.Position.CompareTo(b.Position); });
+
+                if (_selectedSong != null) _selectedSong.SpeedCurve = pts;
+                _config.Settings.ActiveSpeedCurve = pts;
+
+                ReparseEditorScore();
+                RenderSpeedCurveCanvas();
+                ConfigStore.Save(_config);
+            }
+        }
+
+        private void SpeedCurveCanvas_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_draggingCurveNodeIdx < 0 || SpeedCurveCanvas == null) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                _draggingCurveNodeIdx = -1;
+                SpeedCurveCanvas.ReleaseMouseCapture();
+                return;
+            }
+
+            List<SpeedCurvePoint> pts = GetActiveEditableCurve();
+            if (pts == null || _draggingCurveNodeIdx >= pts.Count)
+            {
+                _draggingCurveNodeIdx = -1;
+                SpeedCurveCanvas.ReleaseMouseCapture();
+                return;
+            }
+
+            Point p = e.GetPosition(SpeedCurveCanvas);
+            double newMult = YToCurveMult(p.Y, SpeedCurveCanvas.ActualHeight);
+            pts[_draggingCurveNodeIdx].Multiplier = newMult;
+
+            if (_draggingCurveNodeIdx > 0 && _draggingCurveNodeIdx < pts.Count - 1)
+            {
+                double minPos = pts[_draggingCurveNodeIdx - 1].Position + 0.02;
+                double maxPos = pts[_draggingCurveNodeIdx + 1].Position - 0.02;
+                double rawPos = Math.Round(XToCurvePos(p.X, SpeedCurveCanvas.ActualWidth), 3);
+                pts[_draggingCurveNodeIdx].Position = Math.Max(minPos, Math.Min(maxPos, rawPos));
+            }
+
+            RenderSpeedCurveCanvas();
+            ReparseEditorScore();
+        }
+
+        private void SpeedCurveCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_draggingCurveNodeIdx >= 0)
+            {
+                _draggingCurveNodeIdx = -1;
+                if (SpeedCurveCanvas != null) SpeedCurveCanvas.ReleaseMouseCapture();
+                RenderSpeedCurveCanvas();
+                ReparseEditorScore();
+                if (_config != null) ConfigStore.Save(_config);
+            }
         }
 
         private void SettingsControl_Changed(object sender, RoutedEventArgs e)

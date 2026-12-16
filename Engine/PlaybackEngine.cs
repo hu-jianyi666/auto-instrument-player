@@ -287,11 +287,8 @@ namespace AutoInstrumentPlayer.Engine
                         }
 
                         ScoreEvent evt = _currentScore.Events[idx];
-                        double speed = _settings.SpeedMultiplier;
-                        if (speed < 0.25) speed = 0.25;
-                        if (speed > 3.0) speed = 3.0;
-
-                        double msPerBeat = (60000.0 / Math.Max(20, _currentScore.Bpm)) / speed;
+                        double effectiveBpm = ComputeEffectiveBpm(_currentScore, _settings, evt, idx);
+                        double msPerBeat = 60000.0 / effectiveBpm;
                         double eventDurationMs = Math.Max(30.0, evt.Beats * msPerBeat);
 
                         Stopwatch eventSw = Stopwatch.StartNew();
@@ -670,6 +667,55 @@ namespace AutoInstrumentPlayer.Engine
             return sb.ToString();
         }
 
+        public static double ComputeEffectiveBpm(ParsedScore score, PlaybackSettings settings, ScoreEvent evt, int eventIdx)
+        {
+            double baseBpm = (score != null && score.Bpm >= 20) ? score.Bpm : 80.0;
+            double speed = (settings != null) ? settings.SpeedMultiplier : 1.0;
+            if (speed < 0.25) speed = 0.25;
+            if (speed > 3.0) speed = 3.0;
+
+            int mode = (settings != null) ? settings.SpeedMode : (int)SpeedControlMode.Constant;
+            double effective = baseBpm * speed;
+
+            if (mode == (int)SpeedControlMode.Curve)
+            {
+                double progress = 0.0;
+                if (score != null && score.TotalBeats > 0.01 && evt != null)
+                {
+                    progress = Math.Max(0.0, Math.Min(1.0, evt.StartBeat / score.TotalBeats));
+                }
+                else if (score != null && score.Events != null && score.Events.Count > 1)
+                {
+                    progress = Math.Max(0.0, Math.Min(1.0, (double)eventIdx / (score.Events.Count - 1)));
+                }
+                double curveMult = SpeedCurveHelper.Evaluate(settings != null ? settings.ActiveSpeedCurve : null, progress);
+                effective = baseBpm * speed * curveMult;
+            }
+            else if (mode == (int)SpeedControlMode.SectionBpm && evt != null)
+            {
+                double secBpm = (evt.EventBpm >= 20 && evt.EventBpm <= 360) ? evt.EventBpm : baseBpm;
+                double secScale = (evt.EventSpeedScale >= 0.25 && evt.EventSpeedScale <= 3.0) ? evt.EventSpeedScale : 1.0;
+                effective = secBpm * speed * secScale;
+            }
+
+            if (effective < 20.0) effective = 20.0;
+            if (effective > 480.0) effective = 480.0;
+            return effective;
+        }
+
+        public static double EstimateTotalSeconds(ParsedScore score, PlaybackSettings settings)
+        {
+            if (score == null || score.Events == null || score.Events.Count == 0) return 0.0;
+            double totalMs = 0.0;
+            for (int i = 0; i < score.Events.Count; i++)
+            {
+                ScoreEvent evt = score.Events[i];
+                double effBpm = ComputeEffectiveBpm(score, settings, evt, i);
+                totalMs += Math.Max(30.0, evt.Beats * (60000.0 / effBpm));
+            }
+            return totalMs / 1000.0;
+        }
+
         private void EmitSnapshot(
             int eventIdx,
             string currentNote,
@@ -684,6 +730,9 @@ namespace AutoInstrumentPlayer.Engine
             if (handler == null) return;
 
             int total = (_currentScore != null) ? _currentScore.Events.Count : 0;
+            ScoreEvent curEvt = (_currentScore != null && eventIdx >= 0 && eventIdx < _currentScore.Events.Count)
+                ? _currentScore.Events[eventIdx]
+                : null;
             PlaybackStatusSnapshot snap = new PlaybackStatusSnapshot();
             snap.State = _state;
             snap.Mode = _mode;
@@ -693,16 +742,14 @@ namespace AutoInstrumentPlayer.Engine
             snap.ProgressRatio = (total > 0) ? Math.Min(1.0, Math.Max(0.0, (double)eventIdx / total)) : 0.0;
             snap.CurrentNoteDisplay = currentNote;
             snap.UpcomingNotesDisplay = upcoming;
-            snap.CurrentLyric = (_currentScore != null && eventIdx >= 0 && eventIdx < _currentScore.Events.Count)
-                ? (_currentScore.Events[eventIdx].LyricLine ?? "")
-                : "";
+            snap.CurrentLyric = (curEvt != null) ? (curEvt.LyricLine ?? "") : "";
             snap.LeftMouseDown = left;
             snap.MiddleMouseDown = middle;
             snap.RightMouseDown = right;
             snap.ActiveKeySlots = activeSlots;
             snap.CountdownRemainingMs = countdownRemain;
             snap.EffectiveBpm = (_currentScore != null)
-                ? (int)Math.Round(_currentScore.Bpm * _settings.SpeedMultiplier)
+                ? (int)Math.Round(ComputeEffectiveBpm(_currentScore, _settings, curEvt, eventIdx))
                 : 80;
 
             try { handler(snap); } catch { }

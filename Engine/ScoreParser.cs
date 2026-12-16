@@ -21,6 +21,9 @@ namespace AutoInstrumentPlayer.Engine
             double currentBeat = 0.0;
             int eventIndex = 0;
             string activeLyric = "";
+            int activeBpm = result.Bpm;
+            double activeSpeedScale = 1.0;
+            bool hasAnyNoteEvent = false;
 
             for (int lineIdx = 0; lineIdx < lines.Length; lineIdx++)
             {
@@ -37,10 +40,10 @@ namespace AutoInstrumentPlayer.Engine
                     continue;
                 }
 
-                // Meta directives: @bpm 76, @title 兰亭序
+                // Meta directives: @bpm 76, @bpm 120 (mid-score tempo change!), @speed 1.25, @title 兰亭序
                 if (line.StartsWith("@"))
                 {
-                    ParseDirective(line, result);
+                    ParseDirective(line, result, hasAnyNoteEvent, ref activeBpm, ref activeSpeedScale);
                     continue;
                 }
 
@@ -111,6 +114,8 @@ namespace AutoInstrumentPlayer.Engine
                             chordEvt.Beats = beats;
                             chordEvt.LineNumber = lineIdx + 1;
                             chordEvt.LyricLine = activeLyric;
+                            chordEvt.EventBpm = activeBpm;
+                            chordEvt.EventSpeedScale = activeSpeedScale;
                             chordEvt.RawToken = "(" + inner + ")" + durSuffix;
 
                             List<string> chordTokens = TokenizeChordNotes(inner);
@@ -138,6 +143,7 @@ namespace AutoInstrumentPlayer.Engine
                             }
 
                             result.Events.Add(chordEvt);
+                            hasAnyNoteEvent = true;
                             currentBeat += beats;
                             continue;
                         }
@@ -159,7 +165,10 @@ namespace AutoInstrumentPlayer.Engine
                         evt.StartBeat = currentBeat;
                         evt.LineNumber = lineIdx + 1;
                         evt.LyricLine = activeLyric;
+                        evt.EventBpm = activeBpm;
+                        evt.EventSpeedScale = activeSpeedScale;
                         result.Events.Add(evt);
+                        hasAnyNoteEvent = true;
                         currentBeat += evt.Beats;
                     }
                     else if (!string.IsNullOrEmpty(parseWarn))
@@ -352,7 +361,7 @@ namespace AutoInstrumentPlayer.Engine
             return line;
         }
 
-        private static void ParseDirective(string line, ParsedScore result)
+        private static void ParseDirective(string line, ParsedScore result, bool hasAnyNoteEvent, ref int activeBpm, ref double activeSpeedScale)
         {
             string[] parts = line.Split(new char[] { ' ', '\t', ':', '=' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length < 2) return;
@@ -362,7 +371,27 @@ namespace AutoInstrumentPlayer.Engine
                 int bpmVal;
                 if (int.TryParse(parts[1], out bpmVal) && bpmVal >= 20 && bpmVal <= 360)
                 {
-                    result.Bpm = bpmVal;
+                    if (!hasAnyNoteEvent)
+                    {
+                        result.Bpm = bpmVal;
+                    }
+                    else if (bpmVal != activeBpm)
+                    {
+                        result.HasSectionTempoChanges = true;
+                    }
+                    activeBpm = bpmVal;
+                }
+            }
+            else if (cmd == "@speed")
+            {
+                double sp;
+                if (double.TryParse(parts[1].TrimEnd('x', 'X'), NumberStyles.Float, CultureInfo.InvariantCulture, out sp) && sp >= 0.25 && sp <= 3.0)
+                {
+                    if (hasAnyNoteEvent && Math.Abs(sp - activeSpeedScale) > 0.001)
+                    {
+                        result.HasSectionTempoChanges = true;
+                    }
+                    activeSpeedScale = sp;
                 }
             }
             else if (cmd == "@title")

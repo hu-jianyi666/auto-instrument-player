@@ -195,6 +195,7 @@ namespace AutoInstrumentPlayer.Storage
                 {
                     config.Settings.HudOpacity = 0.94;
                 }
+                config.Settings.ActiveSpeedCurve = SpeedCurveHelper.NormalizeCurve(config.Settings.ActiveSpeedCurve);
                 if (config.DeletedPresetIds == null) config.DeletedPresetIds = new List<string>();
                 if (config.Songs == null) config.Songs = new List<SongEntry>();
 
@@ -212,6 +213,7 @@ namespace AutoInstrumentPlayer.Storage
                 if (config.Folders == null) config.Folders = new List<string>();
                 for (int i = 0; i < config.Songs.Count; i++)
                 {
+                    config.Songs[i].SpeedCurve = SpeedCurveHelper.NormalizeCurve(config.Songs[i].SpeedCurve);
                     string f = config.Songs[i].Folder;
                     if (!string.IsNullOrWhiteSpace(f) && !config.Folders.Contains(f))
                     {
